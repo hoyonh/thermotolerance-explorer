@@ -20,6 +20,7 @@ GLOSSARY = ['glossary.csv', 'config_glossary.csv']
 
 class Handler(SimpleHTTPRequestHandler):
     data_dir = None
+    manuscript = None   # optional path to the manuscript CSV; adds a "Manuscript data / All SKKU data" scope choice
 
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store')
@@ -46,7 +47,13 @@ class Handler(SimpleHTTPRequestHandler):
             gl = [g for g in GLOSSARY if (d / g).is_file()]
             if not found:
                 return self._send(b'{}', 'application/json', 404)
-            return self._send(json.dumps({'sources': found, 'glossary': gl}).encode(), 'application/json')
+            out = {'sources': found, 'glossary': gl}
+            if self.manuscript and self.manuscript.is_file() and 'SKKU' in found:
+                out['skku_scopes'] = [{'id': 'manuscript', 'label': 'Manuscript data', 'file': '__manuscript__.csv'},
+                                      {'id': 'all', 'label': 'All SKKU data', 'file': found['SKKU']}]
+            return self._send(json.dumps(out).encode(), 'application/json')
+        if name == '__manuscript__.csv' and self.manuscript and self.manuscript.is_file():
+            return self._send(self.manuscript.read_bytes(), 'text/csv; charset=utf-8')
         if name not in allowed or not (d / name).is_file():
             return self._send(b'Not found', 'text/plain', 404)
         return self._send((d / name).read_bytes(), 'text/csv; charset=utf-8')
@@ -60,7 +67,9 @@ def main():
     ap.add_argument('--port', type=int, default=8766)
     ap.add_argument('--open', action='store_true')
     ap.add_argument('--data', default=str(ROOT.parents[1] / 'data'))
+    ap.add_argument('--manuscript', default=None, help='manuscript CSV; opens by default, with a button for all SKKU data')
     a = ap.parse_args()
+    Handler.manuscript = Path(a.manuscript).expanduser().resolve() if a.manuscript else None
     Handler.data_dir = Path(a.data).expanduser().resolve()
     server = ThreadingHTTPServer(('127.0.0.1', a.port), partial(Handler, directory=str(ROOT)))
     url = f'http://127.0.0.1:{server.server_address[1]}/'

@@ -87,4 +87,16 @@ export function summarisePairedAuc(pairs) {
   });
   return orderBy(out, [[(r) => r.time_period_index, 'number']]);
 }
+// With more than one laboratory selected, each is calculated on its own and labelled; they are never pooled.
+export function allSelectedAucBySource(rows, group, unit = 'plate') {
+  const sources = sortUnique(rows.map((r) => r.source));
+  if (sources.length < 2 || group === 'source') return allSelectedAuc(rows, group, unit);
+  const d = withPeriods(rows);
+  return sources.flatMap((source) => allSelectedAuc(d.filter((r) => r.source === source), group, unit).map((x) => ({ source, ...x })));
+}
+export function summarisePairedAucBySource(pairs) {
+  const sources = sortUnique(pairs.map((r) => r.source));
+  if (sources.length < 2) return summarisePairedAuc(pairs);
+  return sources.flatMap((source) => summarisePairedAuc(pairs.filter((r) => r.source === source)).map((x) => ({ source, ...x })));
+}
 export { unique };

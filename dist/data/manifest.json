@@ -1,6 +1,32 @@
 {
   "manifest_version": 1,
-  "note": "No data are bundled yet. Public release scope and timing are pending co-author approval. Each dataset entry names a CSV in this folder, the data source slot it fills (SKKU or JHU), and the SHA-256 of the file; the viewer refuses a file whose hash differs.",
-  "datasets": [],
-  "glossary": []
+  "note": "Each dataset entry names a CSV in this folder, the data source slot it fills (SKKU or JHU), and the SHA-256 of the file; the viewer refuses a file whose hash differs. The entry marked row_question is loaded for the question \"Does row position matter?\".",
+  "datasets": [
+    {
+      "id": "manuscript",
+      "label": "Manuscript data",
+      "source": "SKKU",
+      "file": "skku_manuscript.csv",
+      "sha256": "76c3eb71923120ad514094693199b3442168a76e0d41c08ca55469b4d9b4fa6e",
+      "default": true
+    },
+    {
+      "id": "all",
+      "label": "All SKKU data through 2026-07-25",
+      "source": "SKKU",
+      "file": "skku_all_through_2026-07-25.csv",
+      "sha256": "bbc36988f003e7509e791cde3cb66be988d1269c6cf0a93f605fe789509076d2",
+      "default": false,
+      "row_question": true
+    },
+    {
+      "id": "jhu",
+      "label": "JHU published subset (Hwang et al. 2020)",
+      "source": "JHU",
+      "file": "jhu_frontiers2020_subset.csv",
+      "sha256": "3b59eb29f166c1301df8b0288425d18019bf204824f19ab77d2f099fa2619c88",
+      "default": true
+    }
+  ],
+  "glossary": ["glossary.csv", "config_glossary.csv"]
 }

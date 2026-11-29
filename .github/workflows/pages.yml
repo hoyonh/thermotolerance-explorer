@@ -1,6 +1,5 @@
-# DRAFT. Publishes dist/ (the viewer plus whatever is listed in dist/data/manifest.json) to GitHub Pages.
-# Not active until the draft branch is merged. The audit step refuses to deploy a CSV the manifest does not list
-# or whose SHA-256 differs from the manifest.
+# Publishes dist/ (the viewer and the data listed in dist/data/manifest.json) to GitHub Pages, on manual dispatch.
+# The audit step refuses to deploy a CSV the manifest does not list or whose SHA-256 differs from the manifest.
 name: Publish viewer
 on:
   workflow_dispatch:

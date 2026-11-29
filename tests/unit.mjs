@@ -92,6 +92,10 @@ check('as.Date slash format', JSON.stringify(T.asDateDefault(['2026/07/01'])) ==
   const s = T.pairedPeriodSummary(daily);
   check('period summary', s.length === 2 && Number.isNaN(s[0].difference_se));
   const unmatched = T.pairDates(rows.filter((x) => x.strain === 'A'), 'strain', 'A', 'B', '2026-09-01');
+  { const rows = [...r.audit, ...unmatched.audit];
+    const idx = T.matchIndex(r.audit, 'strain'); const shared = new Set(r.pairs.map((x) => x.date)).size;
+    check('match index agrees with pairing', r.pairs.length > 0 && idx.get(r.pairs[0].reference)?.get(r.pairs[0].comparison)?.size === shared && idx.get(r.pairs[0].comparison)?.get(r.pairs[0].reference)?.size === shared && rows.length > 0);
+    check('match index has no entry without a counterpart', T.matchIndex(unmatched.audit, 'strain').size === 0); }
   check('no counterpart', unmatched.pairs.length === 0 && unmatched.audit.every((x) => x.pair_status.startsWith('No counterpart')));
 }
 // ---- matched-block AUC: complete blocks only, exclusions reported ------------------------------------------------------

@@ -34,3 +34,29 @@ export function sourceGaps(rows, s) {
   }
   return out;
 }
+
+// Why a selected genotype has no curve: name the single filter that removes all its rows, and what its rows have instead.
+export function genotypeGaps(rows, s, max = 4) {
+  const chosen = asArray(s.sources); const missing = [];
+  const OFF = { strain: { strain: [] }, culture: { culture: [] }, bacteria: { bacteria: [] }, config: { config: [] }, sync: { sync: [] }, runs: { runs: [] }, dates: { dates: [] }, hours: { hours: [] }, excluded: { excluded: [] } };
+  for (const g of asArray(s.genotype)) {
+    const all = rows.filter((r) => r.genotype === g);
+    const mine = all.filter((r) => chosen.includes(r.source));
+    if (mine.length && filterData(mine, { ...s, genotype: [g] }).length) continue;
+    if (!all.length) { missing.push(`${g} has no curve: it is not in the loaded data.`); continue; }
+    if (!mine.length) { missing.push(`${g} has no curve: it is only in ${list([...new Set(all.map((r) => r.source))])} data (see “Show”, under Data in the sidebar).`); continue; }
+    const base = { ...s, genotype: [g] }; const why = [];
+    for (const [key, off] of Object.entries(OFF)) {
+      const open = filterData(mine, { ...base, ...off }); if (!open.length) continue;
+      if (LABELS[key]) why.push(`the ${LABELS[key]} filter (${list(asArray(s[key]))}) excludes it; its data use ${list([...new Set(open.map((r) => r[key]).filter((v) => v !== null))].sort(rCompare), 4)}`);
+      else if (key === 'dates') why.push('it has no data within the selected assay dates');
+      else if (key === 'hours') why.push(`it has no data at ${asArray(s.hours).join('–')} h of heat exposure`);
+      else if (key === 'runs') why.push('the recorded-runs filter excludes it');
+      else why.push('its observations were excluded by hand');
+    }
+    if (!why.length && filterData(mine, { ...base, quality: false, excluded: [] }).length) why.push('all its matching plates are removed by the analysis exclusions');
+    missing.push(`${g} has no curve: ${why.length ? why.join(', and ') : 'no rows pass all the current filters together; try Clear filters or relax the sidebar filters'}.`);
+  }
+  if (missing.length > max) return [...missing.slice(0, max), `${missing.length - max} more selected genotypes have no curve.`];
+  return missing;
+}

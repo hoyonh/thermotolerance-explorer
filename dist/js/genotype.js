@@ -24,6 +24,7 @@ export function genotypeRank(query, value) {
   const tokens = queryTokens(query);
   if (!tokens.length) return [0];
   const v = squash(value);
+  if (v === 'wild type' && tokens.length === 1 && (tokens[0] === 'n2' || tokens[0] === 'wt')) return [0, 0, 0];   // the usual strain name
   if (!tokens.every((t) => v.includes(t))) return null;
   const genes = genesOf(value).map(squash);
   const exact = tokens.every((t) => genes.includes(t) || v === t);

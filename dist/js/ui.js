@@ -81,7 +81,7 @@ export function multiSelect({ placeholder = 'All — type to filter', onChange, 
     let pool;
     if (rank && q) {
       const text = (o) => o.lines.slice(1).some((l) => l.toLowerCase().includes(q));
-      pool = options.filter((o) => !selected.includes(o.value)).map((o, i) => ({ o, i, k: rank(input.value, o.value) ?? (text(o) ? [5] : null) }))
+      pool = options.filter((o) => !selected.includes(o.value)).map((o, i) => ({ o, i, k: (o.rankBy && o.value.toLowerCase().includes(q) ? [-1] : rank(input.value, o.rankBy ?? o.value)) ?? (text(o) ? [5] : null) }))
         .filter((x) => x.k !== null).sort((a, b) => compareRank(a.k, b.k) || a.i - b.i).map((x) => x.o);
     } else pool = options.filter((o) => !selected.includes(o.value) && (!q || o.value.toLowerCase().includes(q) || o.lines.some((l) => l.toLowerCase().includes(q))));
     shown = pool.slice(0, maxShown);
@@ -135,6 +135,12 @@ export function formatCell(v) {
   if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
   return String(v);
 }
+// A one-line explanation, with the calculation details behind “How this is calculated”.
+export function explain(short, ...details) {
+  return h('div', { class: 'explain' }, h('div', { class: 'hint', text: short }),
+    h('details', { class: 'how' }, h('summary', { text: 'How this is calculated' }), ...details.map((text) => h('div', { class: 'hint', text }))));
+}
+
 // columns: [key] or [key, label]
 export function dataTable(rows, columns, { empty = '' } = {}) {
   if (!rows.length) return empty ? h('p', { class: 'hint', text: empty }) : h('span');
@@ -142,6 +148,24 @@ export function dataTable(rows, columns, { empty = '' } = {}) {
   return h('div', { class: 'table-wrap' }, h('table', { class: 'data-table' },
     h('thead', {}, h('tr', {}, cols.map(([, label]) => h('th', { text: label })))),
     h('tbody', {}, rows.map((r) => h('tr', {}, cols.map(([k]) => h('td', { text: formatCell(r[k]) })))))));
+}
+
+// Headings of the analysis tables. Downloaded CSVs keep the field names.
+const COLUMN_LABELS = {
+  source: 'Source', group: 'Group', time_period: 'Time period', time_period_index: 'Period no.', status: 'Status', date: 'Date', hours: 'Hours', period: 'Period',
+  panel: 'Panel', curve: 'Curve', row: 'Row', rack: 'Rack', pair_panel: 'Date / experiment',
+  auc_pct_h: 'AUC (% × h)', mean_survival_pct: 'Mean survival, 2–3.5 h (%)', n_2h: 'n at 2 h', n_2_5h: 'n at 2.5 h', n_3h: 'n at 3 h', n_3_5h: 'n at 3.5 h',
+  reference: 'Reference', comparison: 'Comparison', n_date_pairs: 'Date pairs', reference_auc: 'Reference AUC (% × h)', comparison_auc: 'Comparison AUC (% × h)',
+  difference_pct_h: 'AUC difference (% × h)', difference_auc: 'AUC difference (% × h)', difference_se: 'SE of difference', reference_status: 'Reference status', comparison_status: 'Comparison status',
+  n_dates: 'Dates', n_blocks: 'Matched blocks', reference_mean: 'Reference mean (%)', comparison_mean: 'Comparison mean (%)', difference_pp: 'Difference (points)',
+  reference_mean_survival: 'Reference mean survival (%)', comparison_mean_survival: 'Comparison mean survival (%)', n_reference: 'Reference n', n_comparison: 'Comparison n',
+  hours_present: 'Hours present', hours_missing: 'Hours missing', n_obs: 'Observations', genotype_adjusted_pts: 'Within genotype (points)', n_matched: 'Same-run observations', matched_pts: 'Within genotype and run (points)',
+  observation_id: 'Observation', expt: 'Experiment', strain: 'Strain', genotype: 'Genotype', survival_pct: 'Survival (%)', alive: 'Alive', dead: 'Dead', Rup: 'Ruptured (dead)', suicide: 'Suicide', missing: 'Missing', note: 'Note',
+  culture: 'Culture temperature', bacteria: 'Bacterial diet', config: 'Configuration', sync: 'Synchronization', pair_status: 'Pairing status',
+  mean: 'Mean (%)', sd: 'SD', se: 'SE', ci95: '95% CI (±)', n_units: 'Units', n_observations: 'Observations', n_runs: 'Recorded runs', unit: 'Weighting',
+};
+export function analysisTable(rows, columns, { labels = {}, ...opts } = {}) {
+  return dataTable(rows, columns.map((c) => (Array.isArray(c) ? c : [c, labels[c] ?? COLUMN_LABELS[c] ?? c])), opts);
 }
 
 export function download(filename, content, type = 'text/csv;charset=utf-8') {

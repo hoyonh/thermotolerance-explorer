@@ -9,5 +9,8 @@ export function openRowHelp(app) {
   const body = h('div', {}, rowHelpSections(live).map((s) => h('section', {}, h('h3', { text: s.heading }),
     ...(s.paragraphs || []).map((p) => h('p', { text: p })),
     ...(s.items?.length ? [h('ul', { class: s.live ? 'live' : '' }, s.items.map((i) => h('li', { text: i })))] : []))));
-  return modal('How to read the row-position figures', body, { id: 'help-dialog', docked: true });
+  const dlg = modal('How to read the row-position figures', body, { id: 'help-dialog', docked: true });
+  dlg.addEventListener('close', () => app.update());   // the figures are redrawn for the width they now have
+  app.update();
+  return dlg;
 }

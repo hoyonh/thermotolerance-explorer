@@ -1,12 +1,11 @@
-// Preset questions: each one sets up the sidebar for a single scientific question (like the genetic questions of the
-// MAD viewer). A question only changes settings the user can see and change afterwards; "Back to my view" restores them.
+// Preset questions: each one sets up the sidebar for a single scientific question. A question only changes settings the user can see and change afterwards; "Back to my view" restores them.
 import { defaultFilterSelection } from './data.js';
 import { rCompare } from './rcompat.js';
 
 export const ROW_QUESTION = {
   id: 'row_position',
   title: 'Does row position matter?',
-  text: 'Curves by transfer order, one panel per source and configuration. Details: How to read these figures.',
+  text: 'Survival curves by row position, per source and configuration.',
 };
 
 // Settings changes for the row-position question, given the loaded rows and sources.
@@ -76,6 +75,7 @@ export function rowHelpSections(live) {
     { heading: 'What is compared', paragraphs: [
       'Row position is the plate’s place in the incubator, counted left to right through one rack and then the next. SKKU: rows 1–6 are the first rack and rows 7–12 the second. JHU: rows 1–11 are the first rack and rows 12 and up the second (a separate shelf below).',
       'Each panel is one source and configuration: SKKU bare (assays without the inner container), SKKU standard (with the inner container, which limits capacity to six rows) and JHU standard (no inner container was ever used). All genotypes are pooled. Conditions are 20°C, standard synchronization and heat exposures of 2–3.5 h.',
+      'In the JHU assays row position also set the order of transfer, so the two cannot be separated. The SKKU assays without and with the inner container were done one after the other, so comparing them is not a controlled test.',
       'The within-genotype comparison appears below the curves. While this question is shown, the AUC and paired-date cards are hidden; choose “Back to my view” to return to them.'] },
     { heading: 'Survival curves', paragraphs: [
       'One curve per row, showing mean survival at each heat exposure (no error bars). Dashed curves are the second rack. If row position does not matter, the curves in a panel lie on top of each other; if it matters, they fan out.',

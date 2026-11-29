@@ -30,13 +30,14 @@ export function pointOffset(id, curveIndex, curveCount, spacing) {
 }
 export const colorsFor = (order) => Object.fromEntries(order.map((c, i) => [c, DARK3[Math.min(order.length, MAX_CURVES) - 1][i % MAX_CURVES]]));
 
+const LEGEND_TOP_MAX = 8;   // longer legends stay below, so they do not push the figure down
 // rows: decorated observations on the panels to draw; summary: curve means for the same panels.
-export function curvePlot({ rows, summary, panels, mode, uncertainty, order, width = 900, note = '', dashed = null }) {
+export function curvePlot({ rows, summary, panels, mode, uncertainty, order, width = 900, note = '', dashed = null, maxCols = 3 }) {
   const colors = colorsFor(order);
   const hours = rows.map((r) => r.hours).filter(Number.isFinite);
   const spacing = hourSpacing(hours); const slotOf = new Map(order.map((c, i) => [c, i]));
   const [x0, x1] = padDomain(Math.min(...hours), Math.max(...hours), 0.05);
-  const ncol = Math.min(3, panels.length);
+  const ncol = Math.min(maxCols, panels.length);
   const byPanel = new Map(panels.map((p) => [p, { rows: [], summary: [] }]));
   rows.forEach((r) => byPanel.get(r.panel)?.rows.push(r));
   summary.forEach((s) => byPanel.get(s.panel)?.summary.push(s));
@@ -78,7 +79,7 @@ export function curvePlot({ rows, summary, panels, mode, uncertainty, order, wid
   };
   const g = panelGrid({ note,
     panels, width, ncol, cellH: panels.length === 1 ? 420 : 250, xDomain: [x0, x1], yDomain: [-3, 103], xTicks: hourTicks(hours), yTicks: [0, 25, 50, 75, 100],
-    drawPanel, xTitle: 'Heat exposure (hours)', yTitle: 'Survival (%)', legendEntries: order.map((c) => ({ label: c, color: colors[c] })),
+    drawPanel, xTitle: 'Heat exposure (hours)', yTitle: 'Survival (%)', legendEntries: order.map((c) => ({ label: c, color: colors[c] })), legendTop: order.length <= LEGEND_TOP_MAX,
   });
   return { svg: wrapSvg(width, g.height, g.body, 'Survival curves'), height: g.height };
 }
@@ -209,7 +210,7 @@ export function aucGapPlot({ daily, width = 900, note = '' }) {
 }
 
 // Row effect within genotype: one panel per source and configuration; points are percentage points above or below the genotype's own mean.
-export function rowEffectPlot({ rows, width = 900, note = '' }) {
+export function rowEffectPlot({ rows, width = 900, note = '' , maxCols = 3 }) {
   const panels = [...new Set(rows.map((r) => r.panel))];
   const vals = rows.flatMap((r) => [r.genotype_adjusted, r.matched]).filter(Number.isFinite);
   const xs = rows.map((r) => r.row);
@@ -233,7 +234,7 @@ export function rowEffectPlot({ rows, width = 900, note = '' }) {
     return out.join('');
   };
   const rowTicks = [...new Set(xs.map(Math.round))].sort((a, b) => a - b);
-  const g = panelGrid({ note, panels, width, ncol: Math.min(3, panels.length), cellH: panels.length === 1 ? 380 : 250, xDomain: [x0, x1], yDomain: [y0, y1], xTicks: rowTicks, yTicks: niceTicks(y0, y1, 5),
+  const g = panelGrid({ note, panels, width, ncol: Math.min(maxCols, panels.length), cellH: panels.length === 1 ? 380 : 250, xDomain: [x0, x1], yDomain: [y0, y1], xTicks: rowTicks, yTicks: niceTicks(y0, y1, 5),
     drawPanel, xTitle: 'Row position', yTitle: ['Deviation from mean', '(percentage points)'],
     legendEntries: [{ label: 'Genotype', color: G }, { label: 'Genotype + experiment (same recorded run)', color: M }] });
   return { svg: wrapSvg(width, g.height, g.body, 'Row effect within genotype'), height: g.height };

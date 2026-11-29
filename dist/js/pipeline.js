@@ -29,6 +29,13 @@ export function decorated(data, s) {
   return { rows, levels };
 }
 
+// The two laboratories are never averaged together: when both are selected and neither Color / compare nor Arrange
+// panels already separates them, every panel is split by source. (The R explorer pools them; this is deliberate.)
+export function keepSourcesApart(dec, s) {
+  if (unique(dec.rows.map((r) => r.source)).length < 2 || s.group === 'source' || ['source', 'source_config'].includes(s.facet)) return dec;
+  return { ...dec, rows: dec.rows.map((r) => ({ ...r, panel: r.panel === 'All selected observations' ? r.source : `${r.source} · ${r.panel}` })) };
+}
+
 export function curveSummary(dec, s) { return summariseCurves(dec.rows, s.unit, dec.levels); }
 
 export const PANELS_PER_PAGE = 12;

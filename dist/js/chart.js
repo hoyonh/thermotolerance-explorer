@@ -44,17 +44,34 @@ export function wrapSvg(width, height, body, title = '') {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${f2(width)} ${f2(height)}" width="${f2(width)}" height="${f2(height)}" font-family='${FONT}' role="img"${title ? ` aria-label="${esc(title)}"` : ''}><rect width="100%" height="100%" fill="#fff"/>${body}</svg>`;
 }
 
+// Lines of text above a finished figure, so that an exported file says what it shows. Long lines are wrapped.
+export function addCaption(svg, lines) {
+  const m = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg); if (!m) return svg;
+  const w = +m[1], hgt = +m[2], max = Math.max(20, Math.floor((w - 12) / 6.9));
+  const rows = [];
+  lines.filter(Boolean).forEach((t, k) => {
+    let cur = '';
+    for (const word of t.split(' ')) { if (cur && cur.length + word.length + 1 > max) { rows.push([cur, k]); cur = word; } else cur = cur ? `${cur} ${word}` : word; }
+    rows.push([cur, k]);
+  });
+  const top = 8 + 17 * rows.length;
+  const head = rows.map(([t, k], i) => text(6, 16 + 17 * i, t, { size: 12, weight: k === 0 ? 700 : 400 })).join('');
+  const inner = svg.slice(svg.indexOf('>') + 1, svg.lastIndexOf('</svg>'));
+  return wrapSvg(w, hgt + top, `${head}<g transform="translate(0,${top})">${inner}</g>`, 'Figure with caption');
+}
+
 let clipSeq = 0;   // clip-path ids must be unique across every figure on the page (Safari resolves duplicates wrongly)
 // Facet grid. drawPanel(ctx) returns the marks for one panel given its scales.
-export function panelGrid({ panels, width, ncol, cellH, xDomain, yDomain, xTicks, yTicks, xFormat = fmtNum, yFormat = fmtNum, drawPanel, xTitle, yTitle, legendEntries = [], gridX = false, note = '' }) {
+export function panelGrid({ panels, width, ncol, cellH, xDomain, yDomain, xTicks, yTicks, xFormat = fmtNum, yFormat = fmtNum, drawPanel, xTitle, yTitle, legendEntries = [], gridX = false, note = '', legendTop = false }) {
   const left = Array.isArray(yTitle) ? 72 : 56, right = 16, strip = 26, axis = 36;   // a two-line y title needs a wider left margin
   const cellW = (width - 8) / ncol;
   const rows = Math.ceil(panels.length / ncol);
   const body = [];
   const uid = `clip${++clipSeq}`;
   const notes = [].concat(note).filter(Boolean);   // lines above the panels (date cutoff in use, rack key, ...)
-  const top = notes.length ? 4 + 17 * notes.length : 0;
+  let top = notes.length ? 4 + 17 * notes.length : 0;
   notes.forEach((n, i) => body.push(text(6, 14 + 17 * i, n, { size: 12.5, weight: 700, fill: '#9a4a00' })));
+  if (legendTop) { const above = legend(legendEntries, width, top); body.push(above.svg); top += above.height; }
   panels.forEach((name, i) => {
     const col = i % ncol, row = Math.floor(i / ncol);
     const ox = 4 + col * cellW, oy = 6 + top + row * cellH;
@@ -71,7 +88,7 @@ export function panelGrid({ panels, width, ncol, cellH, xDomain, yDomain, xTicks
   let height = rows * cellH + 6 + top + 28;
   body.push(text(width / 2, height - 8, xTitle, { size: 13, anchor: 'middle' }));
   if (yTitle) [].concat(yTitle).forEach((s, i) => body.push(text(13 + 16 * i, (6 + top + rows * cellH) / 2, s, { size: 13, anchor: 'middle', rotate: -90 })));
-  const lg = legend(legendEntries, width, height);
-  body.push(lg.svg); height += lg.height + 4;
+  if (!legendTop) { const lg = legend(legendEntries, width, height); body.push(lg.svg); height += lg.height; }
+  height += 4;
   return { body: body.join(''), height };
 }

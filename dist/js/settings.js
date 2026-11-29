@@ -8,8 +8,8 @@ export const GROUP_CHOICES = [['Genotype', 'genotype'], ['Strain', 'strain'], ['
   ['Configuration', 'config'], ['Source', 'source'], ['Synchronization', 'sync'], ['Row position', 'row_position'], ['Rack', 'rack']];
 export const FACET_CHOICES = [['Pooled view', 'none'], ['By experiment / date', 'run_id'], ['By date', 'date'], ['By culture temperature', 'culture'],
   ['By bacterial diet', 'bacteria'], ['By configuration', 'config'], ['By source', 'source'], ['By source and configuration', 'source_config'], ['By synchronization', 'sync'], ['By row position', 'row_position']];
-export const MODES = [['Mean curves', 'mean'], ['Means + observations', 'points'], ['Plate curves', 'replicates'], ['Means + plate curves', 'both']];
-export const UNITS = [['Equal observations (existing method)', 'plate'], ['Equal recorded runs', 'run']];
+export const MODES = [['Mean curves', 'mean'], ['Means + observations', 'points'], ['Linked plates', 'replicates'], ['Means + linked plates', 'both']];
+export const UNITS = [['Equal observations', 'plate'], ['Equal recorded runs', 'run']];
 export const UNCERTAINTY = [['Standard error', 'se'], ['Standard deviation', 'sd'], ['95% confidence interval', 'ci95'], ['None', 'none']];
 export const DATE_SELECTIONS = [['All selected dates', 'all'], ['Dates shared by every group', 'shared'], ['Overlapping date range', 'overlap']];
 export const PERIOD_METHODS = [['Cutoff dates', 'cutoffs'], ['Equal numbers of assay dates', 'equal'], ['Balanced numbers of observations', 'balanced']];
@@ -46,7 +46,7 @@ export function dateRangeNote(s, span) {
 
 export const FILTER_FIELDS = ['genotype', 'strain', 'culture', 'bacteria', 'config', 'sync'];
 
-// Ticking or unticking a data source: the Bacterial diet filter follows the defaults for the new set of sources (JHU is OP50,
+// Changing which data sources are shown: the Bacterial diet filter follows the defaults for the new set of sources (JHU is OP50,
 // SKKU mostly OP50-1), but only if it still equals the default for the old set, i.e. the user has not changed it.
 // Returns the new filter values, or null when nothing should change.
 export function bacteriaOnSourceChange(rows, oldSources, newSources, current) {
@@ -54,6 +54,18 @@ export function bacteriaOnSourceChange(rows, oldSources, newSources, current) {
   if (!same(asArray(current), defaultFilterSelection(rows, oldSources).bacteria)) return null;
   const next = defaultFilterSelection(rows, newSources).bacteria;
   return same(next, asArray(current)) ? null : next;
+}
+
+// Changing which sources are shown: genotypes that the shown data lack are deselected (wild type stands in if none is left).
+// `memory` lets the earlier selection come back when the user returns without having changed it. An empty selection
+// ("all genotypes") stays empty.
+export function genotypesForSources(rows, sources, current, memory) {
+  const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+  const base = memory && same(asArray(current), memory.after) ? memory.before : asArray(current);
+  const have = new Set(rows.filter((r) => sources.includes(r.source)).map((r) => r.genotype));
+  let after = base.filter((g) => have.has(g));
+  if (base.length && !after.length && have.has('wild type')) after = ['wild type'];
+  return { genotype: after, dropped: base.filter((g) => !have.has(g)), memory: { before: base, after } };
 }
 
 export function defaultSettings() {

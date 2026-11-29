@@ -5,13 +5,8 @@ const CONDITIONS = ['source', 'culture', 'bacteria', 'config', 'sync'];
 const missingValue = (x) => isNA(x) || ['', 'Not recorded'].includes(String(asCharacter(x)).trim());
 const collapse = (values) => sortUnique(values.map((v) => asCharacter(v))).join('; ');
 
-// pair_dates(): match the two groups on date, hour and every recorded condition except the one compared.
-export function pairDates(rows, group, reference, comparison, cutoff, { sameExperiment = true, separateMales = true, allowUnknown = false } = {}) {
-  if (!['strain', 'genotype', 'config', 'sync'].includes(group)) throw new Error('group must be strain, genotype, config or sync');
-  if (reference === comparison) throw new Error('reference and comparison must differ');
-  cutoff = parseDate(cutoff);
-  if (cutoff === null) throw new Error('cutoff must be a valid date');
-  const d = rows.filter((r) => [reference, comparison].includes(r[group])).map((r) => ({ ...r }));
+// Which observations can be matched, and the block each belongs to. Marks the rows it is given.
+function prepare(d, group, { sameExperiment, separateMales, allowUnknown }) {
   for (const r of d) {
     r.pair_status = 'No counterpart at matching date, time and conditions';
     r.pair_block = null; r.pair_stratum = null;
@@ -19,7 +14,6 @@ export function pairDates(rows, group, reference, comparison, cutoff, { sameExpe
     const prefix = `${r.sync} `;
     r.config_without_sync = r.config !== null && r.config.startsWith(prefix) ? r.config.slice(prefix.length) : r.config;
   }
-  if (!d.length) return { pairs: [], audit: d };
   let matched = CONDITIONS.filter((c) => c !== group);
   if (group === 'sync') matched = matched.map((c) => (c === 'config' ? 'config_without_sync' : c));
   const eligible = [];
@@ -34,6 +28,40 @@ export function pairDates(rows, group, reference, comparison, cutoff, { sameExpe
   });
   const blockFields = [...matched, ...(['config', 'sync'].includes(group) ? ['strain'] : []), 'date', ...(sameExperiment ? ['expt'] : []), ...(separateMales ? ['sex_label'] : [])];
   for (const i of eligible) d[i].pair_block = pairKey(d[i], blockFields);
+  return { matched, eligible, blockFields };
+}
+
+// Which groups can be paired with which, and on how many dates, under the same rules as pairDates() (one pass over the rows).
+// Returns Map(group value -> Map(other value -> Set of shared dates)).
+export function matchIndex(rows, group, { sameExperiment = true, separateMales = true, allowUnknown = false } = {}) {
+  const d = rows.filter((r) => !isNA(r[group])).map((r) => ({ ...r }));
+  const out = new Map();
+  if (!d.length) return out;
+  const { eligible, blockFields } = prepare(d, group, { sameExperiment, separateMales, allowUnknown });
+  for (const [, ks] of splitBy(eligible.length, (k) => pairKey(d[eligible[k]], [...blockFields, 'hours']))) {
+    const z = ks.map((k) => d[eligible[k]]);
+    const values = unique(z.map((r) => asCharacter(r[group])));
+    for (const a of values) {
+      for (const b of values) {
+        if (a === b) continue;
+        if (!out.has(a)) out.set(a, new Map());
+        if (!out.get(a).has(b)) out.get(a).set(b, new Set());
+        out.get(a).get(b).add(z[0].date);
+      }
+    }
+  }
+  return out;
+}
+
+// pair_dates(): match the two groups on date, hour and every recorded condition except the one compared.
+export function pairDates(rows, group, reference, comparison, cutoff, { sameExperiment = true, separateMales = true, allowUnknown = false } = {}) {
+  if (!['strain', 'genotype', 'config', 'sync'].includes(group)) throw new Error('group must be strain, genotype, config or sync');
+  if (reference === comparison) throw new Error('reference and comparison must differ');
+  cutoff = parseDate(cutoff);
+  if (cutoff === null) throw new Error('cutoff must be a valid date');
+  const d = rows.filter((r) => [reference, comparison].includes(r[group])).map((r) => ({ ...r }));
+  if (!d.length) return { pairs: [], audit: d };
+  const { matched, eligible, blockFields } = prepare(d, group, { sameExperiment, separateMales, allowUnknown });
   const groups = splitBy(eligible.length, (k) => pairKey(d[eligible[k]], [...blockFields, 'hours']));
   const result = [];
   for (const [, ks] of groups) {

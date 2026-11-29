@@ -32,6 +32,8 @@ const url = await new Promise((resolve, reject) => { srv.stdout.on('data', (b) =
 const browser = await (engine === 'webkit' ? webkit.launch() : chromium.launch({ channel: 'chrome' }));
 const context = await browser.newContext({ viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
 const page = await context.newPage();
+// These checks start from an empty viewer, so serve an empty manifest whatever the site bundles (see bundled.mjs for that).
+await page.route('**/data/manifest.json', (r) => r.fulfill({ contentType: 'application/json', body: '{"manifest_version":1,"datasets":[]}' }));
 const problems = []; var timings;
 page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(`${m.type()}: ${m.text()}`); });
 page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
@@ -48,6 +50,8 @@ try {
   check('empty state invites loading data', (await val('#welcome')).includes('Choose your data'));
   check('project-folder button offered by the local server', await page.locator('#load-project').isVisible());
 
+  check('no bundled data: "Load your own data" starts open', await page.locator('#own-data').evaluate((d) => d.open));
+
   // ---- loading by file picker (the path used on any computer) ------------------------------------------
   const tLoad = Date.now();
   await page.setInputFiles('#file-SKKU', skkuFile); await page.waitForFunction(() => window.thermo.rows.length > 0 && window.thermo.view?.ok); await settle();
@@ -56,10 +60,10 @@ try {
   timings = { startup_ms: Date.now() - t0, load_and_first_plot_ms: loadMs };
   const exp = exampleSettings(); const expFiltered = P.filtered(skku.rows, exp);
   const metrics = (await page.locator('.metric-value').allInnerTexts()).map((x) => Number(x.replace(/,/g, '')));
-  const expMetrics = [expFiltered.data.length, new Set(expFiltered.data.map((r) => r.run_id)).size, new Set(expFiltered.data.filter(T.plateIdentified).map((r) => r.plate_id)).size, new Set(expFiltered.data.map((r) => r.genotype)).size];
+  const expMetrics = [expFiltered.data.length, new Set(expFiltered.data.map((r) => r.run_id)).size, new Set(expFiltered.data.map((r) => r.genotype)).size];
   check('default view metrics match the pipeline', JSON.stringify(metrics) === JSON.stringify(expMetrics), `${metrics} vs ${expMetrics}`);
   check('default sources', JSON.stringify(await ui(() => window.thermo.settings.sources)) === '["SKKU"]');
-  check('JHU checkbox disabled until loaded', await page.locator('input[data-source=JHU]').isDisabled());
+  check('the Show choice is hidden while only one source is available', await page.locator('#show-sources').isHidden());
   check('legend and points drawn', (await page.locator('#curve_container svg').count()) === 1 && (await page.locator('#curve_container .mark').count()) > 100);
 
   { const off = await ui(() => { const svg = document.querySelector('#curve_container svg'); const means = new Set([...svg.querySelectorAll('circle.mark')].filter((c) => c.getAttribute('data-k').startsWith('mean::')).map((c) => Math.round(+c.getAttribute('cx')))); const obs = [...svg.querySelectorAll('circle.mark')].filter((c) => !c.getAttribute('data-k').startsWith('mean::')); return { means: means.size, offObs: obs.filter((c) => ![...means].some((m) => Math.abs(m - +c.getAttribute('cx')) < 1)).length, obs: obs.length }; });
@@ -73,12 +77,28 @@ try {
   const selectedId = await ui(() => window.thermo.selected);
   check('click selects an observation', /^SKKU:\d+$/.test(selectedId), String(selectedId));
   check('inspector shows its source row', (await val('#point_detail')).includes(`data row ${selectedId.split(':')[1]}`));
+  check('a card with the details appears beside the clicked point', await page.locator('#point-card').isVisible() && /Alive \/ dead/.test(await page.locator('#point-card').innerText()));
+  await page.keyboard.press('Escape');
+  check('Escape closes the point card', await page.locator('#point-card').isHidden());
+  check('caption names the data and conditions', /^Showing SKKU.*culture 20°C.*diet OP50-1.*configuration standard/.test(await page.locator('#chart-caption').innerText()), await page.locator('#chart-caption').innerText());
+  check('the key explains marks, error bars and "observation"', /standard error.*Each observation is one plate/.test(await page.locator('#chart-key').innerText()));
   const nBefore = await ui(() => window.thermo.view.data.length);
   await page.click('#exclude_point'); await settle();
   check('exclusion removes one observation', (await ui(() => window.thermo.view.data.length)) === nBefore - 1);
   check('exclusion count reported', (await val('#excluded_count')).startsWith('1 manually'));
   await page.click('#clear_exclusions'); await settle();
   check('clearing restores it', (await ui(() => window.thermo.view.data.length)) === nBefore);
+
+  // ---- layout: genotype first; less-used plot menus under "More options" --------------------------------------
+  check('sidebar order is Questions, Data, Filters', (await page.locator('.filters .section-title').allInnerTexts()).slice(0, 3).join(',') === 'Questions,Data,Filters');
+  check('genotype and strain are adjacent', await page.evaluate(() => document.querySelector('#ms-genotype').closest('.form-group').nextElementSibling?.querySelector('#ms-strain') != null));
+  check('the within-genotype box is offered only with the question', await page.locator('#row-within').isHidden());
+  check('less-used menus start closed', await page.locator('#uncertainty').isHidden() && (await page.locator('#more-options > summary').innerText()) === 'More options');
+  await page.click('#more-options > summary');
+  check('"More options" reveals them', await page.locator('#uncertainty').isVisible() && await page.locator('#unit').isVisible() && await page.locator('#date_selection').isVisible());
+  await page.selectOption('#uncertainty', 'none'); await settle();
+  check('the heading names a changed hidden option', (await page.locator('#more-options > summary').innerText()).includes('Error bars: None'));
+  await page.selectOption('#uncertainty', 'se'); await settle();
 
   // ---- controls ------------------------------------------------------------------------------------------
   { const t = Date.now(); await page.selectOption('#group', 'strain'); await settle(); timings.change_group_ms = Date.now() - t - 350; }
@@ -100,6 +120,14 @@ try {
   check('Clear filters selects everything', (await ui(() => window.thermo.settings.culture.length)) === 0);
   await page.click('#example'); await settle();
   check('Example comparison restores the default', (await ui(() => window.thermo.view.data.length)) === expFiltered.data.length);
+  check('Example comparison selects standard configuration and synchronization', await ui(() => JSON.stringify([window.thermo.settings.config, window.thermo.settings.sync]) === '[["standard"],["standard"]]'));
+  for (const f of ['config', 'sync']) {   // a selected code is left out of its own list, so empty the box first
+    await page.evaluate((k) => { window.thermo.settings[k] = []; window.thermo.syncAll(); window.thermo.update(); }, f); await settle();
+    await page.locator(`#ms-${f}`).click(); await page.waitForTimeout(250);
+    check(`standard is listed first for ${f}`, (await page.locator('.ms-option:visible .ms-code').first().innerText()).startsWith('standard'));
+    await page.keyboard.press('Escape'); await page.click('body', { position: { x: 700, y: 4 } });
+  }
+  await page.click('#example'); await settle();
 
   // ---- time periods -------------------------------------------------------------------------------------------
   for (const [method, n] of [['equal', 4], ['balanced', 5], ['cutoffs', 3]]) {
@@ -195,23 +223,34 @@ try {
   check('paired AUC coverage reported', (await val('#auc_coverage')).includes('candidate source/dates'));
 
   // ---- paired-date comparison -------------------------------------------------------------------------------------------
-  { const t = Date.now(); await page.click('#pair-example'); await page.waitForFunction(() => document.body.dataset.ready === 'true' && document.querySelector('#pair_absolute svg')); timings.pairing_example_ms = Date.now() - t; }
+  check('the paired-date card has no example button that rewrites the sidebar', (await page.locator('#pair-example, #pairing-card .card-heading button').count()) === 0);
+  // A fixed N2.thaw vs N2.therm selection for the checks below.
+  const chooseThawTherm = () => page.evaluate(() => {
+    const app = window.thermo; const dates = app.rows.filter((r) => r.date !== null).map((r) => r.date).sort();
+    Object.assign(app.settings, { sources: ['SKKU'], genotype: [], strain: ['N2.thaw', 'N2.therm'], culture: ['20°C'], bacteria: ['OP50-1'], config: ['standard'], sync: [], runs: [], hours: [2, 3.5], group: 'strain', excluded: [], panel_page: 1, dates: [dates[0], dates.at(-1)], cut_mode: 'all' });
+    Object.assign(app.pairing, { dimension: 'strain', reference: 'N2.thaw', comparison: 'N2.therm', cutoff: '2026-09-01', hour: '3', stratum: '', same_experiment: true, separate_males: true, allow_unknown: false, page: 1 });
+    app.syncAll(); app.update();
+  });
+  { const t = Date.now(); await chooseThawTherm(); await page.waitForFunction(() => document.body.dataset.ready === 'true' && document.querySelector('#pair_absolute svg')); timings.pairing_example_ms = Date.now() - t; }
   await settle();
   const ex2 = { ...exp, genotype: [], strain: ['N2.thaw', 'N2.therm'], hours: [2, 3.5], group: 'strain' };
   const f2 = P.filtered(skku.rows, ex2);
   const pd = T.pairDates(f2.data, 'strain', 'N2.thaw', 'N2.therm', '2026-09-01');
   const cov = await val('#pair_coverage');
   const paired = pd.audit.filter((x) => x.pair_status === 'Paired').length;
-  check('pairing coverage matches the pipeline', cov.includes(`${paired} of ${pd.audit.length} candidate observations`), cov.slice(0, 120));
+  const daysIn = (st) => new Set(pd.pairs.filter((x) => x.pair_stratum === st).map((x) => x.date)).size;
+  const largest = [...new Set(pd.pairs.map((x) => x.pair_stratum))].sort((a, b) => daysIn(b) - daysIn(a))[0];
+  check('the card opens on the combination with most dates', (await page.inputValue('#pair-stratum')) === largest && (await page.locator('#pair-stratum option').first().innerText()).startsWith(`${daysIn(largest)} date`));
+  check('pairing coverage matches the pipeline', cov.includes(`${pd.audit.filter((x) => x.pair_status === 'Paired' && x.pair_stratum === largest).length} of ${pd.audit.length} observations`) && cov.includes(`(${pd.audit.length - paired} had no match`), cov.slice(0, 160));
   check('both trend figures drawn', (await page.locator('#pair_absolute svg').count()) === 1 && (await page.locator('#pair_difference svg').count()) === 1);
   check('paired-gap message', (await val('#pair_period_message')).length > 10);
   // ---- Across hours: gap by exposure time and matched-block AUC ---------------------------------------------------------
-  { const st = [...new Set(pd.pairs.map((x) => x.pair_stratum))][0]; const sel = pd.pairs.filter((x) => x.pair_stratum === st);
+  { const st = largest; const sel = pd.pairs.filter((x) => x.pair_stratum === st);
     const total = new Set(sel.map((x) => x.pair_block)).size, done = T.completeBlockIds(sel).length, ba = T.blockAuc(sel);
     check('Paired AUC card says it is date-level', (await page.locator('#auc-card .tab-btn', { hasText: 'date-level' }).count()) === 1);
     await page.click('#pairing-card button.tab-btn:has-text("Across hours")'); await settle();
     check('profile status counts complete blocks', (await val('#pair_profile_status')).startsWith(`${done} of ${total} matched blocks`), (await val('#pair_profile_status')).slice(0, 80));
-    check('profile figure drawn with per-hour counts', (await page.locator('#pair_profile svg').count()) === 1 && (await val('#pair_profile_table')).includes('n_blocks'));
+    check('profile figure drawn with per-hour counts', (await page.locator('#pair_profile svg').count()) === 1 && /matched blocks/i.test(await val('#pair_profile_table')));
     const nAt = async () => (await page.evaluate(() => [...document.querySelectorAll('#pair_profile_table tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent)))).reduce((o, r) => { o[r[0]] = (o[r[0]] || 0) + Number(r[3]); return o; }, {});
     const all = await nAt();
     const expN = {}; for (const x of sel) expN[x.hours] = (expN[x.hours] || 0) + 1;     // one block per hour; one date per block here
@@ -229,7 +268,19 @@ try {
   await page.click('#clear'); await settle();
   await page.selectOption('#pair-dimension', 'sync'); await settle();
   check('synchronization comparison notes lifted filters', (await val('#pair_coverage')).includes('not applied here'), (await val('#pair_coverage')).slice(0, 200));
-  await page.selectOption('#pair-dimension', 'strain'); await page.click('#pair-example'); await settle();
+  { check('a configuration or synchronization comparison opens on groups that share dates', /^Paired in this combination: [1-9]/.test(await val('#pair_coverage')), (await val('#pair_coverage')).slice(0, 160));
+    const texts = await page.locator('#pair-comparison option').allInnerTexts(); const counts = texts.map((x) => +(x.match(/\((\d+) dates?\)$/)?.[1] ?? 0));
+    check('comparisons list shared-date counts, pairable first', counts[0] > 0 && counts.every((n, i) => !i || n <= counts[i - 1]) && texts.every((x) => /\((\d+ dates?|no shared dates)\)$/.test(x)), texts.slice(0, 4).join(' | '));
+    const ref = await page.inputValue('#pair-reference'), other = await page.inputValue('#pair-comparison');
+    await page.selectOption('#pair-reference', other); await settle();
+    check('choosing the comparison as reference swaps the two', (await page.inputValue('#pair-reference')) === other && (await page.inputValue('#pair-comparison')) === ref);
+    const next = await page.evaluate(() => [...document.querySelectorAll('#pair-reference option')].filter((o) => !o.text.includes('no shared') && o.value !== document.querySelector('#pair-reference').value && o.value !== document.querySelector('#pair-comparison').value).map((o) => o.value)[0]);
+    if (next) { await page.selectOption('#pair-reference', next); await settle(); check('a new reference keeps or gets a pairable comparison', /\(\d+ dates?\)$/.test(await page.locator('#pair-comparison option:checked').innerText())); }
+    check('matching rules start collapsed', (await page.locator('#pair-rules[open]').count()) === 0 && await page.locator('#pair-same_experiment').isHidden());
+    await page.click('#pairing-card button.tab-btn:has-text("Pairing audit")');
+    check('pairing audit has readable headings', !/pair_status|observation_id|expt/i.test((await page.locator('#pairing-card th').allInnerTexts()).join('|')));
+    await page.click('#pairing-card button.tab-btn:has-text("Across dates")'); }
+  await page.selectOption('#pair-dimension', 'strain'); await chooseThawTherm(); await settle();
 
   // ---- exports --------------------------------------------------------------------------------------------------------------
   const rowsCsv = await grab('#export-rows');
@@ -254,7 +305,7 @@ try {
   { const a = JSON.parse(after), b = JSON.parse(before); const diff = [];
     for (const part of ['s', 'p']) for (const k of Object.keys({ ...a[part], ...b[part] })) if (JSON.stringify(a[part][k]) !== JSON.stringify(b[part][k])) diff.push(`${part}.${k}: ${JSON.stringify(b[part][k])} -> ${JSON.stringify(a[part][k])}`);
     check('restore reproduces settings and pairing', diff.length === 0, diff.join('; ')); }
-  check('matching fingerprints reported', (await page.locator('.toast').allInnerTexts()).some((x) => x.includes('fingerprints match')));
+  check('matching fingerprints reported', (await page.locator('.toast').allInnerTexts()).some((x) => x.includes('data files match')));
   // a view saved for different data warns
   doc.hashes.SKKU = '0'.repeat(64); writeFileSync(path.join(art, 'view-changed.json'), JSON.stringify(doc));
   await page.setInputFiles('#restore-view', path.join(art, 'view-changed.json')); await page.waitForTimeout(500);
@@ -269,13 +320,19 @@ try {
   check('invalid CSV refused, data kept', (await ui(() => window.thermo.rows.length)) === skku.rows.length && (await page.locator('.toast.error').count()) > 1);
   await page.setInputFiles('#file-JHU', jhuFile); await page.waitForFunction(() => window.thermo.rows.length > 20000); await settle();
   check('latest file shown alone', JSON.stringify(await ui(() => window.thermo.settings.sources)) === '["JHU"]');
-  await page.check('input[data-source=SKKU]'); await settle();
+  await page.check('#show-sources input[value=both]'); await settle();
   check('both sources: separate-laboratories notice', (await val('#data_notice')).includes('different laboratories'));
-  check('ticking SKKU beside JHU adds OP50-1 to the untouched diet filter', JSON.stringify((await ui(() => window.thermo.settings.bacteria)).sort()) === '["OP50","OP50-1"]');
+  check('both sources: curves split by source', await ui(() => window.thermo.view.panels.every((x) => /^(JHU|SKKU)/.test(x))), JSON.stringify(await ui(() => window.thermo.view.panels)));
+  check('both sources: AUC table has a source column', (await page.locator('#auc_all th').first().innerText()).toLowerCase() === 'source');
+  check('both sources: the panel menu does not say pooled', (await page.locator('#facet option:checked').innerText()) === 'One panel per source');
+  { const within = await ui(() => ['SKKU', 'JHU'].some((s) => new Set(window.thermo.view.data.filter((r) => r.source === s).map((r) => r.bacteria)).size > 1));
+    check('both sources: "Pooled across" names diet only if one source itself mixes diets', /Pooled across: [^.]*bacteria/.test(await val('#data_notice')) === within, String(within)); }
+  check('both sources: the notice says not to pool', (await val('#data_notice')).includes('do not pool them'));
+  check('showing SKKU beside JHU adds OP50-1 to the untouched diet filter', JSON.stringify((await ui(() => window.thermo.settings.bacteria)).sort()) === '["OP50","OP50-1"]');
   check('the diet change is announced', (await page.locator('.toast:has-text("Bacterial diet filter is now")').count()) >= 1);
-  await page.uncheck('input[data-source=SKKU]'); await settle();
-  check('unticking SKKU returns the diet filter to OP50', JSON.stringify(await ui(() => window.thermo.settings.bacteria)) === '["OP50"]');
-  await page.check('input[data-source=SKKU]'); await settle();
+  await page.check('#show-sources input[value=JHU]'); await settle();
+  check('showing JHU alone returns the diet filter to OP50', JSON.stringify(await ui(() => window.thermo.settings.bacteria)) === '["OP50"]');
+  await page.check('#show-sources input[value=both]'); await settle();
   const dietBox = page.locator('#ms-bacteria').locator('xpath=ancestor::div[contains(@class,"ms")][1]');
   await dietBox.locator('.chip').filter({ hasText: /^OP50×$/ }).locator('.chip-x').click(); await settle();
   const gapNote = await val('#data_notice');
@@ -330,15 +387,43 @@ try {
   await page.selectOption('#group', 'rack'); await settle();
   { const order = await ui(() => window.thermo.view.order); const dashes = await page.locator('#curve_container svg path[stroke-dasharray]').count();
     check('Rack is a Color / compare choice with Rack 1 and Rack 2 curves, no dashes', order.includes('Rack 1') && order.includes('Rack 2') && dashes === 0, JSON.stringify(order) + ' ' + dashes); }
+  // every way out of the question gives an ordinary view: normal display settings, AUC and paired-date cards, no help
+  const ordinary = async () => page.evaluate(() => { const s = window.thermo.settings; const vis = (q) => !!document.querySelector(q)?.offsetParent;
+    return !window.thermo.question && s.group === 'genotype' && !s.row_within_genotype && vis('#auc-card') && vis('#pairing-card') && !vis('#question-help') && !vis('#question-back') && !document.querySelector('#help-dialog'); });
   await page.click('#question-back'); await settle();
+  for (const way of ['#example', '#clear']) {
+    await page.click('#question-row'); await settle(); await page.click('#question-help'); await settle();
+    check('help shows one panel per row', await page.evaluate(() => { const x = [...document.querySelectorAll('#curve_container svg rect[fill="#eef2f1"]')].map((r) => r.getAttribute('x')); return x.length === 3 && new Set(x).size === 1; }));
+    await page.click(way); await settle();
+    check(`${way} leaves the question cleanly`, await ordinary());
+    await page.evaluate((b) => { window.thermo.settings = JSON.parse(b); window.thermo.syncAll(); window.thermo.update(); }, beforeQ); await settle();
+  }
+  await page.selectOption('#group', 'genotype'); await settle();
+  { const saved = await grab('#save-view'); writeFileSync(path.join(art, 'view-plain.json'), saved.text);
+    await page.click('#question-row'); await settle(); await page.setInputFiles('#restore-view', path.join(art, 'view-plain.json')); await settle(); await page.waitForTimeout(300);
+    check('restoring a saved view leaves the question cleanly', await ordinary()); }
+  await page.evaluate((b) => { window.thermo.settings = JSON.parse(b); window.thermo.syncAll(); window.thermo.update(); }, beforeQ); await settle();
+  await page.click('#question-row'); await settle();
+  await page.click('#question-back'); await settle();
+  check('row-position help is hidden outside the question', await page.locator('#question-help').isHidden());
   check('Back to my view restores the previous settings', JSON.stringify(await ui(() => window.thermo.settings)) === beforeQ && await page.locator('#question-back').isHidden());
   check('the curves-card explanation button goes away with the question', await page.locator('#curves-help').isHidden());
   check('after the question, AUC and paired-date cards are back and the within-genotype card is off', await page.locator('#auc-card').isVisible() && await page.locator('#pairing-card').isVisible() && await page.locator('#rowfx-card').isHidden());
+  await page.click('#clear'); await settle();
+  await page.selectOption('#group', 'genotype'); await settle();
+  check('too many curves offers a way back', await page.locator('#reset-default').isVisible());
+  await page.click('#reset-default'); await settle();
+  check('"Reset to default comparison" restores wild type vs sma-9', JSON.stringify(await ui(() => window.thermo.settings.genotype)) === '["wild type","sma-9(wk55)"]' && (await page.locator('#curve_container svg').count()) === 1);
   await page.click('.file-item[data-source=JHU] .link-button'); await settle();
   check('removing a file shows the one that remains', JSON.stringify(await ui(() => window.thermo.settings.sources)) === '["SKKU"]' && (await ui(() => window.thermo.rows.length)) === skku.rows.length);
   await page.screenshot({ path: path.join(art, 'final.png'), fullPage: true });
   const methods = await page.locator('button.tab-btn:has-text("Methods")'); await methods.click();
-  check('methods tab lists repeat counts and fingerprints', (await val('#provenance')).includes('sha256'));
+  { const m = await val('#methods');
+    check('methods tab explains plates, exclusions and saved views, without diagnostics', m.includes('separate plates were used') && m.includes('Standard exclusions') && m.includes('Saved views') && !/sha256|SHA-256|Repeat counts/.test(m) && (await page.locator('#methods table, #methods pre').count()) === 0, m.slice(0, 120));
+    await page.click('button.tab-btn:has-text("Observations")');
+    check('observations table has readable headings', (await page.locator('#rows th').allInnerTexts()).join('|').toLowerCase().includes('ruptured (dead)'));
+    check('calculation details are collapsed until asked for', (await page.locator('details.how[open]').count()) === 0 && (await page.locator('details.how').count()) === 6);
+    check('file list shows no fingerprints', !(await page.locator('.filters').innerText()).includes('SHA-256')); }
   check('no console errors or warnings', problems.length === 0, problems.slice(0, 3).join(' | '));
 } catch (e) {
   check('browser run completed', false, e.message.split('\n')[0]);

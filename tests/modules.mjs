@@ -223,6 +223,21 @@ check('palette tables', DARK3.length === 30 && DARK3.every((p, i) => p.length ==
   check('too many hours fall back to rounded ticks', hourTicks(Array.from({ length: 25 }, (_, i) => 1 + i * 0.25)).length < 12);
 }
 
+// ---- the two laboratories are never pooled ------------------------------------------------------------------------
+{
+  const s = { ...S.defaultSettings(), sources: ['SKKU', 'JHU'], dates: S.dataDateSpan(frames.both.rows), hours: [2, 3.5], genotype: ['wild type'], culture: ['20°C'] };
+  const f = P.filtered(frames.both.rows, s); const apart = P.keepSourcesApart(P.decorated(f.data, f.settings), f.settings); const sm = P.curveSummary(apart, f.settings);
+  check('both sources selected: one panel per source', JSON.stringify(P.panelList(apart)) === '["JHU","SKKU"]', JSON.stringify(P.panelList(apart)));
+  const alone = (src) => { const g = P.filtered(frames.both.rows, { ...s, sources: [src] }); return P.curveSummary(P.decorated(g.data, g.settings), g.settings); };
+  check('each source\'s means equal those computed alone', ['JHU', 'SKKU'].every((src) => alone(src).every((x) => sm.some((y) => y.panel === src && y.hours === x.hours && Math.abs(y.mean - x.mean) < 1e-9 && y.n_observations === x.n_observations))));
+  const dated = P.keepSourcesApart(P.decorated(f.data, { ...f.settings, facet: 'culture' }), { ...f.settings, facet: 'culture' });
+  check('other panel arrangements are split too', P.panelList(dated).every((x) => /^(JHU|SKKU) · /.test(x)));
+  const auc = T.allSelectedAucBySource(f.data, 'genotype', 'plate');
+  check('AUC is computed per source', auc.length === 2 && auc.every((a) => ['JHU', 'SKKU'].includes(a.source) && Math.abs(a.auc_pct_h - T.allSelectedAuc(f.data.filter((r) => r.source === a.source), 'genotype', 'plate')[0].auc_pct_h) < 1e-9));
+  const fake = [{ source: 'JHU', time_period: 'All', time_period_index: 1, reference: 'a', comparison: 'b', reference_auc: 10, comparison_auc: 20, difference_pct_h: 10 }, { source: 'SKKU', time_period: 'All', time_period_index: 1, reference: 'a', comparison: 'b', reference_auc: 50, comparison_auc: 90, difference_pct_h: 40 }];
+  check('paired AUC summaries are per source', JSON.stringify(T.summarisePairedAucBySource(fake).map((x) => [x.source, x.difference_pct_h])) === '[["JHU",10],["SKKU",40]]');
+}
+
 // ---- "How to read these figures" ---------------------------------------------------------------------------------------
 {
   const Q = await import('../dist/js/questions.js'); const RFX = await import('../dist/js/rowfx.js');

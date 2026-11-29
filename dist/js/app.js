@@ -2,7 +2,7 @@
 import * as T from './index.js';
 import { h, clear, hint, field, select, setOptions, checkbox, multiSelect, toast, download, infoTip, nextId } from './ui.js';
 import * as S from './settings.js';
-import { filtered, decorated, curveSummary, curveOrder, panelList, Invalid } from './pipeline.js';
+import { filtered, decorated, keepSourcesApart, curveSummary, curveOrder, panelList, Invalid } from './pipeline.js';
 import { describeCode, parseGlossaryFile, emptyGlossary } from './glossary.js';
 import { genotypeRank, genotypeTag } from './genotype.js';
 import { ROW_QUESTION, rowPositionSettings } from './questions.js';
@@ -13,10 +13,11 @@ import { createAuc } from './view-auc.js';
 import { createPairing } from './view-pairing.js';
 import { createDetail } from './view-detail.js';
 
-export const SOURCE_LABELS = { SKKU: 'SKKU · 2024–2026', JHU: 'JHU · legacy' };
+// The "Show" choice: which data sources are charted. Two sources are always calculated separately.
+const SHOW_CHOICES = [['SKKU', 'SKKU', ['SKKU']], ['JHU', 'JHU', ['JHU']], ['Both', 'both', ['SKKU', 'JHU']]];
 const TIPS = {
   bacteria: 'The bacteria on the plates. OP50 and OP50-1 are the standard E. coli food strains; other codes mark mixed or contaminated lawns. Open the list to see what each code means.',
-  config: 'Codes such as NS s-NGM EPSK-1 give the synchronization, growth plate and assay plate. Every assay used the standard incubator setup (inner container on a rack) unless the code is bare or cfloor. Open the list to see each code decoded; the Glossary tab has full definitions.',
+  config: 'Codes such as NS s-NGM EPSK-1 give the synchronization, growth plate and assay plate. “standard” is the routine setup at each site: SKKU used an inner container on a rack in the incubator, JHU used no inner container. It is therefore not the same physical arrangement in the two datasets. Open the list to see each code decoded. Full definitions are in the Glossary tab at the bottom of the page, next to Methods & provenance.',
   sync: 'How the worms were brought to the same developmental stage before the assay. The same code begins each configuration code (NS in NS s-NGM EPSK-1). Open the list to see what each code means.',
 };
 const FIELD_LABELS = { genotype: 'Genotype', strain: 'Strain', culture: 'Culture temperature', bacteria: 'Bacterial diet', config: 'Experimental configuration', sync: 'Synchronization' };
@@ -35,7 +36,7 @@ function computeView() {
   if (!app.rows.length) return { ok: false, empty: true, message: 'Choose a source CSV to begin.' };
   try {
     const f = filtered(app.rows, app.settings);
-    const dec = decorated(f.data, f.settings);
+    const dec = keepSourcesApart(decorated(f.data, f.settings), f.settings);
     const summary = curveSummary(dec, f.settings);
     return { ok: true, f, data: f.data, settings: f.settings, dec, summary, order: curveOrder(dec), panels: panelList(dec) };
   } catch (e) {
@@ -67,13 +68,13 @@ function dateRange() {
   const ds = app.rows.filter((r) => r.date !== null).map((r) => r.date).sort();
   return ds.length ? [ds[0], ds.at(-1)] : [null, null];
 }
-function hourRange() {
-  const hs = app.rows.map((r) => r.hours).filter(Number.isFinite);
+function hourRange(rows = app.rows) {
+  const hs = rows.map((r) => r.hours).filter(Number.isFinite);
   return hs.length ? [Math.min(...hs), Math.max(...hs)] : [0, 0];
 }
 // Default heat-exposure window: 2–3.5 h (the window used for AUC and in the manuscript), when the data cover it; otherwise the full range.
-function defaultHours() {
-  const [lo, hi] = hourRange();
+function defaultHours(sources) {
+  const [lo, hi] = hourRange(app.rows.filter((r) => sources.includes(r.source)));
   return lo <= 2 && hi >= 3.5 ? [2, 3.5] : [lo, hi];
 }
 // Whenever the loaded data change, filters reset to the defaults and manual exclusions are cleared.
@@ -82,7 +83,8 @@ function resetForData(sources) {
   // The familiar SKKU comparison opens first (a view of all ~100 genotypes would only show a "too many curves" message).
   const pair = ['wild type', 'sma-9(wk55)'].filter((g) => app.rows.some((r) => sources.includes(r.source) && r.genotype === g));
   if (pair.length === 2) defaults.genotype = pair;
-  app.settings = S.resetSettings(app.settings, { sources, defaults, dateRange: dateRange(), hourRange: defaultHours() });
+  app.settings = S.resetSettings(app.settings, { sources, defaults, dateRange: dateRange(), hourRange: defaultHours(sources) });
+  app.genotypeMemory = null;
   app.selected = null; app.question = null; app.pairing = { ...S.defaultPairing() }; app.auc = { reference: '', comparison: '' };
   refreshChoices(); syncControls(); app.update();
 }
@@ -121,7 +123,44 @@ export async function loadGlossaryFiles(files) {
 
 // ---- sidebar -------------------------------------------------------------------------------
 const ctl = {};      // controls by name
-const filterOption = (f, v) => ({ value: v, lines: [v, ...describeCode(app.glossary, f, v)], ...(f === 'genotype' && genotypeTag(v) ? { tag: genotypeTag(v) } : {}) });
+const filterOption = (f, v, genotypes) => {
+  const of = genotypes?.get(v);   // a strain is listed with its genotype, and can be found by it
+  return { value: v, lines: [v, ...(of ? [of.join(' / ')] : []), ...describeCode(app.glossary, f, v)], ...(of ? { rankBy: of.join('; ') } : {}), ...(f === 'genotype' && genotypeTag(v) ? { tag: genotypeTag(v) } : {}) };
+};
+// The filter lists offer only what the shown data contain.
+const shownRows = (sources = app.settings.sources) => (sources.length ? app.rows.filter((r) => sources.includes(r.source)) : app.rows);
+function setFilterChoices() {
+  const rows = shownRows();
+  const genotypes = new Map();
+  for (const r of rows) {
+    if (r.strain === null || r.genotype === null) continue;
+    if (!genotypes.has(r.strain)) genotypes.set(r.strain, []);
+    if (!genotypes.get(r.strain).includes(r.genotype)) genotypes.get(r.strain).push(r.genotype);
+  }
+  for (const f of S.FILTER_FIELDS) ctl[f].setOptions(filterOptions(f, rows.map((r) => r[f]), f === 'strain' ? genotypes : null));
+  ctl.runs.setOptions(T.sortUnique(rows.map((r) => r.run_id)).map((v) => ({ value: v, lines: [v] })));
+}
+// Selections that the data about to be shown do not contain are removed from the patch; returns what was removed.
+function dropAbsent(patch, sources, fields) {
+  const rows = shownRows(sources); const gone = [];
+  for (const f of fields) {
+    const chosen = patch[f] ?? app.settings[f];
+    if (!chosen.length) continue;
+    const have = new Set(rows.map((r) => (f === 'runs' ? r.run_id : r[f])));
+    const left = chosen.filter((v) => have.has(v));
+    if (left.length === chosen.length) continue;
+    patch[f] = left;
+    gone.push(`${FIELD_LABELS[f] ?? 'Recorded runs'}: ${chosen.filter((v) => !have.has(v)).join(', ')}${left.length ? '' : ' (that filter now includes all)'}`);
+  }
+  return gone;
+}
+const SCOPED_FIELDS = ['strain', 'culture', 'bacteria', 'config', 'sync', 'runs'];   // genotype has its own rule (wild type stands in)
+// Filter choices in sorted order, except that “standard” leads the configuration and synchronization lists.
+const filterOptions = (f, values, genotypes = null) => {
+  const sorted = T.sortUnique(values);
+  const first = ['config', 'sync'].includes(f) && sorted.includes('standard') ? ['standard', ...sorted.filter((v) => v !== 'standard')] : sorted;
+  return first.map((v) => filterOption(f, v, genotypes));
+};
 const SHOWS_CONTROLS = new Set(['compare_periods', 'period_method', 'period_count']);
 function onSetting(patch) {
   const keys = Object.keys(patch);
@@ -138,17 +177,40 @@ function onSetting(patch) {
   app.update();
 }
 
-function askRowQuestion() {
+async function askRowQuestion() {
   if (!Object.keys(app.frames).length) { toast('Load a data file first.', 'error'); return; }
-  if (!app.question) app.question = { snapshot: JSON.parse(JSON.stringify(app.settings)) };   // so "Back to my view" can restore it
+  // The row-position question uses all bundled SKKU data (the assays without the inner container are outside the
+  // manuscript file). Switch only when a bundled SKKU file is loaded; a file the user chose is left alone.
+  const entries = app.bundled?.datasets.filter((d) => d.source === 'SKKU') || [];
+  const wanted = entries.find((d) => d.row_question);
+  const current = entries.find((d) => d.sha256 === app.files.SKKU?.sha256);
+  const switching = !!(wanted && current && wanted !== current);
+  // What "Back to my view" returns to. It must be copied before any data switch, which resets the filters.
+  const before = app.question || { snapshot: copy(app.settings), pairing: copy(app.pairing), auc: copy(app.auc), dataset: null };
+  if (switching) await loadBundledDataset(wanted);
+  const switched = switching && app.files.SKKU?.sha256 === wanted.sha256;
+  app.question = switched ? { ...before, dataset: current.id } : before;
   const sources = ['SKKU', 'JHU'].filter((x) => app.frames[x]);
   Object.assign(app.settings, rowPositionSettings(app.rows, sources, dateRange()));
   syncControls(); app.update();
   toast(`${ROW_QUESTION.title} The sidebar now shows this question; change anything, or choose "Back to my view".`);
 }
-function leaveQuestion() {
+const copy = (x) => JSON.parse(JSON.stringify(x));
+const closeRowHelp = () => document.getElementById('help-dialog-close')?.click();
+// Leaving the question without going back: normal display settings and analyses return.
+function exitQuestion() {
   if (!app.question) return;
-  app.settings = app.question.snapshot; app.question = null;
+  const d = S.defaultSettings(); app.question = null; closeRowHelp();
+  Object.assign(app.settings, { group: d.group, facet: d.facet, mode: d.mode, unit: d.unit, uncertainty: d.uncertainty, date_selection: d.date_selection, row_within_genotype: false });
+}
+async function leaveQuestion() {
+  const q = app.question; if (!q) return;
+  app.question = null; closeRowHelp();
+  const entry = q.dataset && app.bundled?.datasets.find((d) => d.id === q.dataset);
+  if (entry) await loadBundledDataset(entry);
+  const restored = !entry || app.files[entry.source]?.sha256 === entry.sha256;
+  app.settings = restored ? q.snapshot : { ...q.snapshot, excluded: [] };   // row-based exclusions belong to the original file
+  app.pairing = q.pairing; app.auc = q.auc; app.selected = null;
   syncControls(); app.update();
 }
 
@@ -169,21 +231,38 @@ function buildSidebar() {
   ctl.projectButton = h('button', { type: 'button', class: 'btn quiet-button', id: 'load-project', text: 'Load project data folder', hidden: true, onclick: loadProjectData });
   // Bundled data (only shown when data/manifest.json lists datasets): one chooser per source slot.
   ctl.bundledBox = h('div', { class: 'bundled', id: 'bundled-data', hidden: true });
-  side.append(h('div', { class: 'section-title', text: 'Data' }), ctl.bundledBox,
+  // The genotype selector is the most used control, so it sits at the top of the sidebar.
+  const filterField = (f) => {
+    ctl[f] = multiSelect({ onChange: (v) => onSetting({ [f]: v }), ...(f === 'genotype' ? { rank: genotypeRank, placeholder: 'All — type genes, e.g. tax-2 sma-9' } : {}), ...(f === 'strain' ? { rank: genotypeRank, placeholder: 'All — type strain or genes' } : {}) });
+    ctl[f].input.id = `ms-${f}`;
+    return field(FIELD_LABELS[f], ctl[f].el, { tip: TIPS[f], id: `ms-${f}` });
+  };
+  // File loading: open when the site ships no data, closed once bundled data are found.
+  ctl.ownData = h('details', { class: 'own-data', id: 'own-data', open: true }, h('summary', { text: 'Load your own data' }),
     h('div', { class: 'form-group' }, h('label', { class: 'control-label', for: 'file-SKKU', text: 'SKKU CSV' }), ctl.pickSKKU),
     h('div', { class: 'form-group' }, h('label', { class: 'control-label', for: 'file-JHU', text: 'JHU legacy CSV (optional)' }), ctl.pickJHU),
     h('div', { class: 'form-group' }, h('label', { class: 'control-label', for: 'file-glossary', text: 'Glossary CSVs (optional)' }), gl),
     ctl.projectButton, fileList,
-    hint('Files are read in this browser and never uploaded. Choosing a file replaces the loaded one and resets the filters to their defaults.'),
-    h('hr'));
+    hint('Files are read in this browser and never uploaded. Choosing a file replaces the loaded one and resets the filters to their defaults.'));
+  // Shown once both sources can be had (loaded, or shipped with the site).
+  ctl.show = h('div', { class: 'radio-group show-row', role: 'radiogroup', 'aria-label': 'Show data from', id: 'show-sources', hidden: true, title: 'With both, SKKU and JHU are calculated separately.' },
+    h('div', { class: 'control-label', text: 'Show' }),
+    SHOW_CHOICES.map(([label, v, sources]) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'show_sources', value: v, onchange: () => showSources(sources) }), h('span', { text: label }))));
 
   // preset questions
-  ctl.questionRow = h('button', { type: 'button', class: 'btn', id: 'question-row', text: ROW_QUESTION.title, onclick: askRowQuestion });
+  ctl.questionRow = h('button', { type: 'button', class: 'btn quiet-button', id: 'question-row', text: ROW_QUESTION.title, onclick: askRowQuestion, title: ROW_QUESTION.text });
   ctl.questionBack = h('button', { type: 'button', class: 'btn quiet-button', id: 'question-back', text: 'Back to my view', hidden: true, onclick: leaveQuestion });
-  const within = checkbox('Also show the within-genotype comparison', false, (v) => onSetting({ row_within_genotype: v }), { id: 'row-within' }); ctl.rowWithin = within.input;
+  const within = checkbox('Also show the within-genotype comparison', false, (v) => onSetting({ row_within_genotype: v }), { id: 'row-within' }); ctl.rowWithin = within.input; ctl.rowWithinBox = within.el;
   ctl.questionHelp = h('button', { type: 'button', class: 'btn primary quiet-button', id: 'question-help', text: 'How to read these figures', onclick: () => openRowHelp(app) });
-  side.append(h('div', { class: 'section-title', text: 'Questions' }), ctl.questionRow, ctl.questionBack, ctl.questionHelp, hint(ROW_QUESTION.text), within.el, h('hr'));
-  side.append(h('div', { class: 'section-title', text: 'Build a comparison' }));
+  side.append(h('div', { class: 'section-title', text: 'Questions' }), ctl.questionRow, ctl.questionBack, ctl.questionHelp, ctl.rowWithinBox, h('hr'));
+  side.append(h('div', { class: 'section-title', text: 'Data' }), ctl.show, ctl.bundledBox, ctl.ownData, h('hr'));
+  side.append(h('div', { class: 'section-title', text: 'Filters' }));
+  for (const f of S.FILTER_FIELDS) {
+    side.append(filterField(f));
+    if (f === 'bacteria') side.append(hint('JHU data are all OP50, SKKU mostly OP50-1.'));
+  }
+  side.append(h('div', { class: 'button-row' }, h('button', { type: 'button', class: 'btn', id: 'example', text: 'Example comparison', onclick: () => resetFilters(true) }), h('button', { type: 'button', class: 'btn', id: 'clear', text: 'Clear filters', onclick: () => resetFilters(false) })),
+    hint('Filters combine by intersection.'));
   const cmp = checkbox('Compare time periods', false, (v) => onSetting({ compare_periods: v }), { id: 'compare_periods' });
   ctl.compare = cmp.input;
   ctl.periodBox = h('div', { class: 'conditional', id: 'period-box' });
@@ -203,27 +282,7 @@ function buildSidebar() {
     h('div', { id: 'period-help-equal' }, hint('The distinct assay dates in the current selection are split, in order, into periods with near-equal numbers of dates. Works best with one strain selected; with several, the dates are pooled.')));
   ctl.periodSummary = h('div', { class: 'hint period-summary', id: 'period_summary' });
   ctl.periodBox.append(field('Periods from', ctl.periodMethod), ctl.cutoffBlock, ctl.equalBlock, ctl.periodSummary);
-  side.append(cmp.el, ctl.periodBox);
-
-  ctl.sources = h('div', { class: 'form-group', id: 'sources' }, h('div', { class: 'control-label', text: 'Data sources' }),
-    ['SKKU', 'JHU'].map((src) => {
-      const c = checkbox(SOURCE_LABELS[src], false, (v) => {
-        const before = s().sources; const cur = new Set(before); v ? cur.add(src) : cur.delete(src);
-        const after = ['SKKU', 'JHU'].filter((x) => cur.has(x));
-        const patch = { sources: after };
-        const bacteria = S.bacteriaOnSourceChange(app.rows, before, after, s().bacteria);   // untouched diet filter follows the sources
-        if (bacteria) { patch.bacteria = bacteria; toast(`Bacterial diet filter is now ${bacteria.join(', ') || 'empty (all)'}, the default for the selected sources.`); }
-        onSetting(patch); syncControls();
-      }, { 'data-source': src });
-      ctl[`src${src}`] = c.input; return c.el;
-    }));
-  side.append(ctl.sources);
-  for (const f of S.FILTER_FIELDS) {
-    ctl[f] = multiSelect({ onChange: (v) => onSetting({ [f]: v }), ...(f === 'genotype' ? { rank: genotypeRank, placeholder: 'All — type genes, e.g. tax-2 sma-9' } : {}) });
-    ctl[f].input.id = `ms-${f}`;
-    side.append(field(FIELD_LABELS[f], ctl[f].el, { tip: TIPS[f], id: `ms-${f}` }));
-    if (f === 'bacteria') side.append(hint('JHU legacy data are all OP50, with standard configuration and synchronization; SKKU data are mostly OP50-1. Ticking a source adjusts this filter if you have not changed it. Select both diets to include both.'));
-  }
+  side.append(h('div', { class: 'control-group' }, cmp.el, ctl.periodBox));
   ctl.dateFrom = h('input', { type: 'date', class: 'form-control', id: 'date-from', 'aria-label': 'Assay dates from' });
   ctl.dateTo = h('input', { type: 'date', class: 'form-control', id: 'date-to', 'aria-label': 'Assay dates to' });
   const dateChange = () => onSetting({ dates: [ctl.dateFrom.value || null, ctl.dateTo.value || null] });
@@ -251,9 +310,10 @@ function buildSidebar() {
     h('div', { class: 'hint date-coverage-wrap' }, ctl.coverage, ctl.fullRange), ctl.cutBox, undated.el,
     h('div', { class: 'form-group' }, h('div', { class: 'control-label', text: 'Heat exposure (hours)' }), ctl.hoursFrom, ctl.hoursTo, ctl.hoursText),
     field('Recorded runs', ctl.runs.el, { id: 'ms-runs' })));
-  const quality = checkbox('Apply existing analysis exclusions', true, (v) => onSetting({ quality: v }), { id: 'quality' }); ctl.quality = quality.input;
-  side.append(quality.el, hint('Blank optional filters mean all. Filters combine by intersection.'),
-    h('div', { class: 'button-row' }, h('button', { type: 'button', class: 'btn', id: 'example', text: 'Example comparison', onclick: () => resetFilters(true) }), h('button', { type: 'button', class: 'btn', id: 'clear', text: 'Clear filters', onclick: () => resetFilters(false) })),
+  const quality = checkbox('Apply standard exclusions', true, (v) => onSetting({ quality: v }), { id: 'quality' }); ctl.quality = quality.input;
+  side.append(quality.el);
+
+  side.append(
     h('hr'), h('div', { class: 'section-title', text: 'Keep this view' }),
     h('button', { type: 'button', class: 'btn', id: 'save-view', text: 'Save view (.json)', onclick: saveView }),
     (() => { const i = h('input', { type: 'file', accept: '.json,application/json', id: 'restore-view', class: 'file-input', 'aria-label': 'Restore a saved view' }); i.addEventListener('change', async () => { if (i.files[0]) await restoreView(i.files[0]); i.value = ''; }); return field('Restore a saved view', i, { id: 'restore-view' }); })(),
@@ -261,6 +321,36 @@ function buildSidebar() {
   return side;
 }
 
+const bundledFor = (src) => app.bundled?.datasets.filter((d) => d.source === src) || [];
+// Chart the chosen sources. A source that is shipped with the site but not loaded is loaded first. The view is kept;
+// the diet filter, genotypes, dates and hours are adjusted only where the shown data call for it.
+async function showSources(next) {
+  const view = copy(app.settings); const before = view.sources;
+  const kept = { question: app.question, pairing: copy(app.pairing), auc: copy(app.auc), genotypeMemory: app.genotypeMemory };
+  const spanBefore = dateRange(); const hoursBefore = defaultHours(before);
+  const missing = next.filter((src) => !app.frames[src]);
+  for (const src of missing) {
+    const entries = bundledFor(src); const entry = entries.find((d) => d.default) || entries[0];
+    if (entry) await loadBundledDataset(entry);
+    if (!app.frames[src]) { syncControls(); return; }
+  }
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  if (missing.length) {
+    Object.assign(app, kept);
+    app.settings = view;
+    if (same(view.dates, spanBefore)) view.dates = dateRange();   // the full range stays the full range
+  }
+  const patch = { sources: next };
+  const bacteria = S.bacteriaOnSourceChange(app.rows, before, next, app.settings.bacteria);   // untouched diet filter follows the sources
+  if (bacteria) { patch.bacteria = bacteria; toast(`Bacterial diet filter is now ${bacteria.join(', ') || 'empty (all)'}, the default for the selected sources.`); }
+  const g = S.genotypesForSources(app.rows, next, app.settings.genotype, app.genotypeMemory);
+  patch.genotype = g.genotype; app.genotypeMemory = g.memory;
+  const gone = [...(g.dropped.length ? [`Genotype: ${g.dropped.join(', ')}`] : []), ...dropAbsent(patch, next, SCOPED_FIELDS)];
+  if (gone.length) toast(`Not in ${next.join(' or ')} data, so not selected. ${gone.join('; ')}.`, 'warning');
+  if (same(app.settings.hours, hoursBefore)) patch.hours = defaultHours(next);
+  app.selected = null;
+  onSetting(patch); syncControls();
+}
 function syncHours() {
   const [a, b] = app.settings.hours;
   ctl.hoursFrom.value = a; ctl.hoursTo.value = b;
@@ -268,7 +358,9 @@ function syncHours() {
 }
 function syncControls() {
   const s = app.settings;
-  ctl.questionBack.hidden = !app.question; ctl.rowWithin.checked = s.row_within_genotype === true;
+  setFilterChoices();
+  ctl.questionBack.hidden = !app.question; ctl.questionHelp.hidden = !app.question; syncBundled(); ctl.rowWithin.checked = s.row_within_genotype === true;
+  ctl.rowWithinBox.hidden = !app.question && !ctl.rowWithin.checked;   // offered with the question
   ctl.compare.checked = s.compare_periods;
   ctl.periodBox.hidden = !s.compare_periods;
   ctl.periodMethod.querySelectorAll('input').forEach((i) => { i.checked = i.value === s.period_method; });
@@ -277,7 +369,6 @@ function syncControls() {
   document.getElementById('period-help-balanced').hidden = s.period_method !== 'balanced';
   document.getElementById('period-help-equal').hidden = s.period_method !== 'equal';
   ctl.cutoffs.forEach((c, i) => { c.input.value = s.period_cutoffs[i]; c.wrap.hidden = i > 0 && i >= s.period_count - 1; });
-  for (const src of ['SKKU', 'JHU']) { ctl[`src${src}`].checked = s.sources.includes(src); ctl[`src${src}`].disabled = !app.frames[src]; }
   for (const f of S.FILTER_FIELDS) ctl[f].setValue(s[f]);
   ctl.runs.setValue(s.runs);
   ctl.dateFrom.value = s.dates[0] || ''; ctl.dateTo.value = s.dates[1] || '';
@@ -288,34 +379,71 @@ function syncControls() {
   for (const c of app.sections) c.syncControls?.();
   document.getElementById('loaded_at').textContent = app.loadedAt ? `Loaded ${app.loadedAt.toLocaleString()}` : '';
 }
+// The name shown for a loaded source: the bundled dataset's label, or the file name.
+export function sourceName(src) {
+  const f = app.files[src]; if (!f) return src;
+  const e = app.bundled?.datasets.find((d) => d.source === src && d.sha256 === f.sha256);
+  const label = e ? e.label : f.name;
+  return label.startsWith(src) ? label : `${src}: ${label}`;
+}
 export function refreshChoices() {
-  for (const f of S.FILTER_FIELDS) {
-    const values = T.sortUnique(app.rows.map((r) => r[f]));
-    ctl[f].setOptions(values.map((v) => filterOption(f, v)));
-  }
-  ctl.runs.setOptions(T.sortUnique(app.rows.map((r) => r.run_id)).map((v) => ({ value: v, lines: [v] })));
+  setFilterChoices();
   const lines = T.dateCoverageLines(app.rows);
   clear(ctl.coverage).append(h('div', { class: 'cov-title', text: 'Loaded data' }), ...lines.map((l) => h('div', { text: l })));
   for (const c of app.sections) c.refreshChoices?.();
 }
+// A bundled entry is marked only while its own file is the one loaded; otherwise say what is shown instead.
+function syncBundled() {
+  const shown = app.settings.sources;
+  ctl.show.hidden = !['SKKU', 'JHU'].every((src) => app.frames[src] || bundledFor(src).length);
+  for (const i of ctl.show.querySelectorAll('input')) i.checked = SHOW_CHOICES.some(([, v, sources]) => v === i.value && sources.length === shown.length && sources.every((x) => shown.includes(x)));
+  for (const src of ['SKKU', 'JHU']) {
+    const section = ctl.bundledBox.querySelector(`#bundled-${src}`);
+    if (section) section.hidden = !shown.includes(src);   // dataset choices only for the sources on screen
+    const entries = bundledFor(src);
+    if (!entries.length) continue;
+    const loaded = app.files[src];
+    const match = entries.find((d) => d.sha256 === loaded?.sha256);
+    for (const i of ctl.bundledBox.querySelectorAll(`#scope_${src} input[type=radio]`)) i.checked = i.value === match?.id;
+    const note = ctl.bundledBox.querySelector(`#bundled-note-${src}`);
+    if (!note) continue;
+    note.hidden = !!match; clear(note);
+    if (match) continue;
+    note.append(loaded ? `Your ${src} file: ${loaded.name} ` : `No ${src} data loaded.`);
+    if (src === 'JHU' && entries.length === 1) note.append(h('button', { type: 'button', class: 'link-button', id: 'use-published-jhu', text: 'Use the published file', onclick: () => keepView(() => loadBundledDataset(entries[0])) }));
+  }
+}
+// Load or replace a file without losing the current filters and shown sources.
+async function keepView(load) {
+  const view = copy(app.settings);
+  await load();
+  const patch = {}; const gone = dropAbsent(patch, view.sources, ['genotype', ...SCOPED_FIELDS]);
+  app.settings = { ...view, ...patch }; syncControls(); app.update();
+  if (gone.length) toast(`Not in the loaded data, so no longer selected. ${gone.join('; ')}.`, 'warning');
+}
 function refreshFileList() {
+  syncBundled();
   const box = clear(ctl.fileList);
   for (const src of ['SKKU', 'JHU']) {
     if (!app.files[src]) continue;
-    box.append(h('div', { class: 'file-item', 'data-source': src }, h('div', {}, h('b', { text: `${src}: ` }), app.files[src].name), h('div', { class: 'hint', text: `${app.frames[src].rows.length.toLocaleString('en-US')} rows · SHA-256 ${app.files[src].sha256.slice(0, 12)}…` }),
+    box.append(h('div', { class: 'file-item', 'data-source': src }, h('div', {}, h('b', { text: `${src}: ` }), app.files[src].name), h('div', { class: 'hint', text: `${app.frames[src].rows.length.toLocaleString('en-US')} rows` }),
       h('button', { type: 'button', class: 'link-button', text: 'Remove', onclick: () => removeSource(src) })));
   }
   for (const g of app.glossaryFiles) box.append(h('div', { class: 'file-item' }, h('div', {}, h('b', { text: 'Glossary: ' }), g.name)));
 }
 
 function resetFilters(example) {
+  exitQuestion();
   const s = app.settings;
   const all = Object.keys(app.frames).length ? ['SKKU', 'JHU'].filter((x) => app.frames[x]) : [];
+  const shown = s.sources.filter((x) => app.frames[x]);   // "Clear filters" keeps the data on screen
+  const sources = example ? (app.frames.SKKU ? ['SKKU'] : all) : shown.length ? shown : all;
+  app.genotypeMemory = null;
   Object.assign(s, {
-    sources: example ? (app.frames.SKKU ? ['SKKU'] : all) : all,
+    sources,
     genotype: example ? ['wild type', 'sma-9(wk55)'].filter((g) => app.rows.some((r) => r.genotype === g)) : [], strain: [],
-    culture: example ? ['20°C'] : [], bacteria: example ? ['OP50-1'] : [], config: example ? ['standard'] : [], sync: [],
-    runs: [], dates: dateRange(), cut_mode: 'all', cut_date: S.DATE_CUT_DEFAULT, hours: defaultHours(), undated: !example, date_selection: 'all', quality: true, compare_periods: false,
+    culture: example ? ['20°C'] : [], bacteria: example ? ['OP50-1'] : [], config: example ? ['standard'] : [], sync: example ? ['standard'] : [],
+    runs: [], dates: dateRange(), cut_mode: 'all', cut_date: S.DATE_CUT_DEFAULT, hours: defaultHours(sources), undated: !example, date_selection: 'all', quality: true, compare_periods: false,
     period_cutoffs: [...S.CUTOFF_DEFAULTS], period_count: 2, period_method: 'cutoffs', period_n: 3, panel_page: 1, excluded: [],
   });
   app.selected = null;
@@ -338,15 +466,14 @@ async function restoreView(file) {
     const loaded = Object.fromEntries(Object.entries(app.files).map(([k, v]) => [k, v.sha256]));
     const rec = S.reconcileRestoredView(view, rawSettings, loaded);
     const settings = rec.settings; const { status, withheld } = rec;
-    app.settings = settings;
+    app.settings = settings; app.question = null; closeRowHelp();   // a saved view opens as an ordinary view
     app.pairing = pairing ? { ...S.defaultPairing(), ...pairing } : S.defaultPairing();
     app.auc = auc ? { reference: auc.reference, comparison: auc.comparison } : { reference: '', comparison: '' };
     app.selected = null;
-    for (const f of S.FILTER_FIELDS) { const values = T.sortUnique([...app.rows.map((r) => r[f]), ...settings[f]]); ctl[f].setOptions(values.map((v) => filterOption(f, v))); }
     syncControls(); app.update();
     if (status === 'nodata') toast('View restored, but no data are loaded. Load your CSVs, then restore the view again.', 'warning', true);
-    else if (status === 'differ') toast(`View restored, but source fingerprints differ from the data now loaded, so results may have changed.${withheld ? ` ${withheld} saved manual exclusion${withheld === 1 ? ' was' : 's were'} NOT applied, because row-based exclusions could remove different observations in a different file. Restore this view with the original CSV to apply ${withheld === 1 ? 'it' : 'them'}.` : ''}`, 'warning', true);
-    else toast('View restored; source fingerprints match.');
+    else if (status === 'differ') toast(`View restored, but the data files differ from the ones it was saved with, so results may have changed.${withheld ? ` ${withheld} saved manual exclusion${withheld === 1 ? ' was' : 's were'} NOT applied, because row-based exclusions could remove different observations in a different file. Restore this view with the original CSV to apply ${withheld === 1 ? 'it' : 'them'}.` : ''}`, 'warning', true);
+    else toast('View restored; the data files match.');
   } catch (e) { toast(`Cannot restore this view: ${e.message}`, 'error', true); }
 }
 
@@ -365,9 +492,38 @@ async function fetchBundled(name, sha) {
   if (sha) { const got = await sha256(buffer); if (got !== sha) throw new Error(`${name} does not match its recorded SHA-256, so it was not loaded.`); }
   return new File([buffer], name, { type: 'text/csv' });
 }
+// Radio buttons that choose which dataset fills a source slot (for example the manuscript data or all SKKU data).
+function scopeControl(src, options, current, onChange) {
+  const name = `scope_${src}`;
+  return h('div', { class: 'radio-group scope', role: 'radiogroup', 'aria-label': `${src} data scope`, id: name },
+    h('div', { class: 'control-label', text: `${src} data` }),
+    options.map(([label, v]) => h('label', { class: 'check' }, h('input', { type: 'radio', name, value: v, checked: v === current, onchange: () => onChange(v) }), h('span', { text: label }))));
+}
 async function loadBundledDataset(entry) {
-  try { await loadSource(entry.source, await fetchBundled(entry.file, entry.sha256)); app.bundledLoaded = { ...(app.bundledLoaded || {}), [entry.source]: entry.id }; }
-  catch (e) { toast(`Could not load ${entry.label}: ${e.message}`, 'error', true); }
+  try { await loadSource(entry.source, await fetchBundled(entry.file, entry.sha256)); }
+  catch (e) { toast(`Could not load ${entry.label}: ${e.message}`, 'error', true); syncBundled(); }
+}
+// Switching datasets from the sidebar keeps the selected genotypes that the newly shown data also contain.
+async function switchDataset(entry) {
+  const keep = [...app.settings.genotype]; const strains = [...app.settings.strain]; const shown = [...app.settings.sources];
+  await loadBundledDataset(entry);
+  if (app.files[entry.source]?.sha256 !== entry.sha256) return;
+  keepShown(entry.source, shown);
+  const there = keep.filter((g) => shownRows().some((r) => r.genotype === g));
+  if (there.length) app.settings.genotype = there;
+  const lost = keep.filter((g) => !there.includes(g));
+  const patch = { strain: strains };
+  const gone = [...(lost.length ? [`Genotype: ${lost.join(', ')}`] : []), ...dropAbsent(patch, app.settings.sources, ['strain'])];
+  app.settings.strain = patch.strain;
+  if (there.length || strains.length) { syncControls(); app.update(); }
+  if (gone.length) toast(`Not in ${entry.label}, so no longer selected. ${gone.join('; ')}.`, 'warning');
+}
+// Loading a file shows that source alone; when another was on screen beside it, put it back.
+function keepShown(loaded, shown) {
+  if (!shown.includes(loaded) || shown.length < 2 || !shown.every((x) => app.frames[x])) return;
+  const bacteria = S.bacteriaOnSourceChange(app.rows, [loaded], shown, app.settings.bacteria);
+  Object.assign(app.settings, { sources: shown }, bacteria ? { bacteria } : {});
+  syncControls(); app.update();
 }
 async function detectBundledData() {
   try {
@@ -377,16 +533,20 @@ async function detectBundledData() {
     if (!validBundledManifest(m)) { console.warn('data/manifest.json is not a valid manifest; ignoring it.'); return; }
     if (!m.datasets.length) return;
     app.bundled = m;
-    const box = clear(ctl.bundledBox); box.hidden = false;
-    box.append(h('div', { class: 'control-label', text: 'Bundled data' }));
+    const box = clear(ctl.bundledBox); box.hidden = false; ctl.ownData.open = false;
     for (const src of ['SKKU', 'JHU']) {
       const entries = m.datasets.filter((d) => d.source === src); if (!entries.length) continue;
-      const sel = select(entries.map((d) => [d.label, d.id]), (entries.find((d) => d.default) || entries[0]).id, async (v) => { await loadBundledDataset(entries.find((d) => d.id === v)); }, { id: `bundled-${src}`, 'aria-label': `Bundled ${src} data` });
-      box.append(field(`${src} data`, sel));
+      const first = (entries.find((d) => d.default) || entries[0]).id;
+      const note = h('div', { class: 'hint bundled-note', id: `bundled-note-${src}`, hidden: true });
+      // JHU has one published file, so it is named rather than offered as a choice
+      const choice = src === 'JHU' && entries.length === 1
+        ? h('div', { class: 'hint', text: `${entries[0].label}.` })
+        : scopeControl(src, entries.map((d) => [d.label, d.id]), first, async (v) => { await switchDataset(entries.find((d) => d.id === v)); });
+      box.append(h('div', { class: 'include-source', id: `bundled-${src}` }, choice, note));
     }
-    box.append(hint('Shipped with this site. Choose a different entry to replace it, or load your own CSV below.'));
     // Open with the entries marked "default" (JHU first, so SKKU is the one shown with its own defaults).
     for (const src of ['JHU', 'SKKU']) { const d = m.datasets.find((x) => x.source === src && x.default); if (d) await loadBundledDataset(d); }
+    syncControls();
     if (m.glossary?.length) { try { await loadGlossaryFiles(await Promise.all(m.glossary.map((n) => fetchBundled(n)))); } catch (e) { console.warn(e.message); } }
   } catch { /* no manifest: file pickers only */ }
 }
@@ -403,10 +563,20 @@ async function detectProjectData() {
 async function loadProjectData() {
   const fetchFile = async (name) => { const r = await fetch(`/__data__/${encodeURIComponent(name)}`, { cache: 'no-store' }); if (!r.ok) throw new Error(`${name}: ${r.status}`); return new File([await r.blob()], name, { type: 'text/csv' }); };
   try {
-    const { sources, glossary } = app.projectData;
+    const { sources, glossary, skku_scopes: scopes } = app.projectData;
     if (glossary?.length) await loadGlossaryFiles(await Promise.all(glossary.map(fetchFile)));
     // Load JHU first so the SKKU file, the one chosen last, is the one shown with its own defaults.
-    for (const src of ['JHU', 'SKKU']) if (sources[src]) await loadSource(src, await fetchFile(sources[src]));
+    // When a manuscript file is available it opens first; the scope buttons switch to all SKKU data.
+    const skkuFirst = scopes?.length ? scopes[0] : null;
+    if (sources.JHU) await loadSource('JHU', await fetchFile(sources.JHU));
+    if (skkuFirst) {
+      await loadSource('SKKU', await fetchFile(skkuFirst.file));
+      const box = clear(ctl.bundledBox); box.hidden = false;
+      box.append(h('div', { id: 'bundled-SKKU' }, h('div', { class: 'control-label', text: 'Data scope' }),
+        scopeControl('SKKU', scopes.map((d) => [d.label, d.id]), skkuFirst.id, async (v) => { const d = scopes.find((x) => x.id === v); const shown = [...app.settings.sources]; await loadSource('SKKU', await fetchFile(d.file)); keepShown('SKKU', shown); }),
+        hint('The manuscript data open by default. Choose All SKKU data to see every record in the file.')));
+      syncControls();
+    } else if (sources.SKKU) await loadSource('SKKU', await fetchFile(sources.SKKU));
   } catch (e) { toast(`Could not load the project data folder: ${e.message}`, 'error', true); }
 }
 
@@ -427,11 +597,19 @@ export function start() {
     curves, rowfx, auc, pairing, detail,
   ];
   root.append(
-    h('div', { class: 'topbar' }, h('div', {}, h('div', { class: 'eyebrow', text: 'THERMO / DATA WORKSPACE' }), h('h1', { text: 'Thermotolerance explorer' }), h('p', { text: 'Follow the curve. Find the experiment behind it.' })),
+    h('div', { class: 'topbar' }, h('div', {}, h('div', { class: 'eyebrow', text: 'THERMO / DATA WORKSPACE' }), h('h1', { text: 'Thermotolerance explorer' }), h('p', {}, 'Heat survival of ', h('i', { text: 'C. elegans' }), '. Follow the curve. Find the experiment behind it.')),
       h('span', { class: 'local-badge', text: 'RUNS IN YOUR BROWSER · NOTHING UPLOADED' })),
     h('div', { class: 'workspace' }, side, main),
     h('div', { class: 'footer' }, 'THERMOTOLERANCE EXPLORER', h('span', { text: 'Computed in your browser · traceable observations · reproducible views' })));
   app.syncAll = syncControls;
+  app.sourceName = sourceName;
+  // Back to the opening comparison: genotype curves of wild type and sma-9 under the usual conditions.
+  app.canReset = () => ['wild type', 'sma-9(wk55)'].every((g) => app.rows.some((r) => r.genotype === g));
+  app.resetDefault = () => {
+    const d = S.defaultSettings(); exitQuestion();
+    Object.assign(app.settings, { group: d.group, facet: d.facet, mode: 'points', unit: d.unit, uncertainty: d.uncertainty, date_selection: d.date_selection, row_within_genotype: false });
+    resetFilters(true);
+  };
   refreshChoices(); syncControls(); detectProjectData(); detectBundledData();
   window.addEventListener('resize', debounce(() => app.update(), 200));
   render();
@@ -443,7 +621,7 @@ function renderMetrics(el, view) {
   const d = view.data;
   const m = (n, label) => h('div', { class: 'metric' }, h('div', { class: 'metric-value', text: n.toLocaleString('en-US') }), h('div', { class: 'metric-label', text: label }));
   clear(el).append(m(d.length, 'observations'), m(new Set(d.map((r) => r.run_id)).size, 'recorded runs'),
-    m(new Set(d.filter(T.plateIdentified).map((r) => r.plate_id)).size, 'plates'), m(new Set(d.map((r) => r.genotype)).size, 'genotypes'));
+    m(new Set(d.map((r) => r.genotype)).size, 'genotypes'));
 }
 function renderPeriodSummary(view) {
   const box = clear(ctl.periodSummary);
