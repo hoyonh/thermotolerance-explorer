@@ -616,7 +616,9 @@ export function start() {
   const curves = createCurves(app); const rowfx = createRowEffect(app); const auc = createAuc(app); const pairing = createPairing(app); const detail = createDetail(app);
   const main = h('div', { class: 'main-content' }, welcome, metrics, curves.el, rowfx.el, auc.el, pairing.el, detail.el);
   // Phones: the figures come first and the sidebar opens from this bar, which also says which filters are in use.
-  const filterToggle = h('button', { type: 'button', class: 'btn primary', id: 'filters-toggle', 'aria-expanded': 'false', 'aria-controls': 'filters-panel', text: 'Filters' });
+  // Named for what it does (a first-time visitor may take the chart for a static figure); the panel's own heading stays "Filters".
+  const OPEN_LABEL = 'Change comparison';
+  const filterToggle = h('button', { type: 'button', class: 'btn primary', id: 'filters-toggle', 'aria-expanded': 'false', 'aria-controls': 'filters-panel', text: OPEN_LABEL });
   const filterSummaryText = h('span', { class: 'filter-summary-text' });
   const filterSummary = h('button', { type: 'button', class: 'filter-summary', id: 'filter-summary', 'aria-label': 'View all current filters', onclick: () => modal('Current filters', h('p', { text: activeFilters(true) }), { id: 'selection-dialog' }) }, filterSummaryText);
   let figureScroll = 0;
@@ -625,7 +627,7 @@ export function start() {
     // Dismiss the software keyboard before returning to the figures.
     if (side.contains(document.activeElement)) document.activeElement.blur();
     document.body.classList.toggle('filters-open', open); filterToggle.setAttribute('aria-expanded', String(open));
-    filterToggle.textContent = open ? 'Show figures' : 'Filters';
+    filterToggle.textContent = open ? 'Show figures' : OPEN_LABEL;
     if (!open) { filterToggle.focus({ preventScroll: true }); window.scrollTo({ top: figureScroll }); }
     else { side.focus({ preventScroll: true }); window.scrollTo({ top: 0 }); }
   };
@@ -667,7 +669,7 @@ export function start() {
     const isNarrow = narrow();
     if (window.innerWidth === lastWidth && isNarrow === wasNarrow) return;
     if (!isNarrow && wasNarrow) {
-      document.body.classList.remove('filters-open'); filterToggle.setAttribute('aria-expanded', 'false'); filterToggle.textContent = 'Filters';
+      document.body.classList.remove('filters-open'); filterToggle.setAttribute('aria-expanded', 'false'); filterToggle.textContent = OPEN_LABEL;
     }
     if (isNarrow !== wasNarrow) arrangeSidebar(side, isNarrow);
     lastWidth = window.innerWidth; wasNarrow = isNarrow; app.update();

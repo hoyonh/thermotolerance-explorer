@@ -14,8 +14,8 @@ python3 -m http.server 8000 --directory dist
 
 You can use the bundled data or open your own CSV files with the file pickers.
 
-On phones, figures open first. **Filters** opens the data and filter controls; **Show figures** returns to your previous position.
-Tap the selection text beside **Filters** to read the complete active selection, including date and heat-exposure ranges.
+On phones, figures open first. **Change comparison** opens the data and filter controls; **Show figures** returns to your previous position.
+Tap the selection text beside **Change comparison** to read the complete active selection, including date and heat-exposure ranges.
 Tap a plotted point for its details, then open the Point inspector for the full record. Wide tables scroll sideways.
 
 ## Data (`dist/data/`)
