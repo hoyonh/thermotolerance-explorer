@@ -14,6 +14,10 @@ python3 -m http.server 8000 --directory dist
 
 You can use the bundled data or open your own CSV files with the file pickers.
 
+On phones, figures open first. **Filters** opens the data and filter controls; **Show figures** returns to your previous position.
+Tap the selection text beside **Filters** to read the complete active selection, including date and heat-exposure ranges.
+Tap a plotted point for its details, then open the Point inspector for the full record. Wide tables scroll sideways.
+
 ## Data (`dist/data/`)
 
 | File | Rows | Contents |
@@ -40,6 +44,17 @@ used in the data. The SKKU records were checked against the laboratory notebook 
 
 `dist/` is the whole viewer (no build step). `tests/` and `tools/` record how the numbers were checked against R.
 `node tests/unit.mjs` runs as is; most other tests need laboratory files and R code that are not part of this release.
+
+`npm run test:mobile` checks the bundled viewer in Chrome at phone portrait, phone landscape and desktop sizes.
+`npm run test:mobile:safari` repeats the checks with WebKit. These need Playwright and the corresponding browser installed.
+Set `THERMO_MOBILE_ARTIFACTS` to a directory to save screenshots. Browser emulation does not cover a physical phone's software keyboard or browser chrome.
+
+To preview on a phone, serve `dist` with `python3 -m http.server 8765 --bind 0.0.0.0 --directory dist`
+and open `http://<your-computer-Wi-Fi-address>:8765/` on the same network.
+File hashes are checked on HTTP previews as well as HTTPS sites; the viewer uses a JavaScript SHA-256 fallback when Web Crypto is unavailable.
+`npm run test:hash` checks both hashing paths. Set `THERMO_LAN_URL` to that network address and run `npm run test:lan`
+to check loading, uploads, saved views and rejection of altered data in both browser engines. Set `THERMO_TEST_URL` to the same address
+to run the full phone layout checks against HTTP instead of localhost.
 
 ## License and citation
 

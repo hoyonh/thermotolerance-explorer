@@ -1,6 +1,6 @@
 // Thermotolerance viewer: application shell, data loading, sidebar filters and the render loop.
 import * as T from './index.js';
-import { h, clear, hint, field, select, setOptions, checkbox, multiSelect, toast, download, infoTip, nextId, narrow, hideTipsOnTouch } from './ui.js';
+import { h, clear, hint, field, select, setOptions, checkbox, multiSelect, toast, download, infoTip, nextId, narrow, hideTipsOnTouch, modal } from './ui.js';
 import * as S from './settings.js';
 import { filtered, decorated, keepSourcesApart, curveSummary, curveOrder, panelList, Invalid } from './pipeline.js';
 import { describeCode, parseGlossaryFile, emptyGlossary } from './glossary.js';
@@ -12,6 +12,7 @@ import { createCurves } from './view-curves.js';
 import { createAuc } from './view-auc.js';
 import { createPairing } from './view-pairing.js';
 import { createDetail } from './view-detail.js';
+import { sha256 } from './sha256.js';
 
 // The "Show" choice: which data sources are charted. Two sources are always calculated separately.
 const SHOW_CHOICES = [['SKKU', 'SKKU', ['SKKU']], ['JHU', 'JHU', ['JHU']], ['Both', 'both', ['SKKU', 'JHU']]];
@@ -54,10 +55,6 @@ function render() {
 }
 
 // ---- data ----------------------------------------------------------------------------------
-async function sha256(buffer) {
-  const d = await crypto.subtle.digest('SHA-256', buffer);
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
 function rebuildRows() {
   const parts = ['SKKU', 'JHU'].filter((s) => app.frames[s]).map((s) => app.frames[s]);
   app.rows = parts.length === 0 ? [] : parts.length === 1 ? parts[0].rows : T.combineFrames(parts).rows;
@@ -592,18 +589,28 @@ export function start() {
   const main = h('div', { class: 'main-content' }, welcome, metrics, curves.el, rowfx.el, auc.el, pairing.el, detail.el);
   // Phones: the figures come first and the sidebar opens from this bar, which also says which filters are in use.
   const filterToggle = h('button', { type: 'button', class: 'btn primary', id: 'filters-toggle', 'aria-expanded': 'false', 'aria-controls': 'filters-panel', text: 'Filters' });
-  const filterSummary = h('div', { class: 'filter-summary', id: 'filter-summary' });
+  const filterSummaryText = h('span', { class: 'filter-summary-text' });
+  const filterSummary = h('button', { type: 'button', class: 'filter-summary', id: 'filter-summary', 'aria-label': 'View all current filters', onclick: () => modal('Current filters', h('p', { text: activeFilters(true) }), { id: 'selection-dialog' }) }, filterSummaryText);
+  let figureScroll = 0;
   const setFiltersOpen = (open) => {
+    if (open) figureScroll = window.scrollY;
+    // Dismiss the software keyboard before returning to the figures.
+    if (side.contains(document.activeElement)) document.activeElement.blur();
     document.body.classList.toggle('filters-open', open); filterToggle.setAttribute('aria-expanded', String(open));
     filterToggle.textContent = open ? 'Show figures' : 'Filters';
-    if (!open) main.scrollIntoView({ block: 'start' }); else window.scrollTo({ top: 0 });
+    if (!open) { filterToggle.focus({ preventScroll: true }); window.scrollTo({ top: figureScroll }); }
+    else { side.focus({ preventScroll: true }); window.scrollTo({ top: 0 }); }
   };
   filterToggle.addEventListener('click', () => setFiltersOpen(!document.body.classList.contains('filters-open')));
-  side.id = 'filters-panel';
+  side.id = 'filters-panel'; side.tabIndex = -1; side.setAttribute('role', 'region'); side.setAttribute('aria-label', 'Data and filters');
+  side.append(h('button', { type: 'button', class: 'btn primary filters-done', id: 'filters-done', text: 'Show figures', onclick: () => setFiltersOpen(false) }));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && narrow() && document.body.classList.contains('filters-open') && !document.querySelector('dialog[open]')) setFiltersOpen(false);
+  });
   const filterBar = h('div', { class: 'filter-bar', id: 'filter-bar' }, filterToggle, filterSummary);
   // while a question is active, the AUC and paired-date cards (which say nothing about row position) are hidden
   app.sections = [
-    { render() { filterSummary.textContent = activeFilters(); }, syncControls() {} },
+    { render() { filterSummaryText.textContent = activeFilters(); }, syncControls() {} },
     { render(view) { welcome.hidden = !view.empty; metrics.hidden = !view.ok; for (const el of [curves.el, detail.el]) el.hidden = !!view.empty; for (const el of [auc.el, pairing.el]) el.hidden = !!view.empty || !!app.question; if (view.ok) renderMetrics(metrics, view); }, syncControls() {} },
     { render(view) { renderPeriodSummary(view); }, syncControls() {} },
     curves, rowfx, auc, pairing, detail,
@@ -626,20 +633,34 @@ export function start() {
   // Figures depend only on the width. Phones resize the window height while scrolling (the address bar shows and hides),
   // which must not redraw the figures or close an open point card.
   let lastWidth = window.innerWidth;
-  window.addEventListener('resize', debounce(() => { if (window.innerWidth === lastWidth) return; lastWidth = window.innerWidth; app.update(); }, 200));
+  let wasNarrow = narrow();
+  window.addEventListener('resize', debounce(() => {
+    const isNarrow = narrow();
+    if (window.innerWidth === lastWidth && isNarrow === wasNarrow) return;
+    if (!isNarrow && wasNarrow) {
+      document.body.classList.remove('filters-open'); filterToggle.setAttribute('aria-expanded', 'false'); filterToggle.textContent = 'Filters';
+    }
+    lastWidth = window.innerWidth; wasNarrow = isNarrow; app.update();
+  }, 200));
   hideTipsOnTouch();
   render();
   window.thermo = app;   // handle for the browser tests
 }
 // The filters in use, in one line (shown beside the Filters button on phones).
-function activeFilters() {
+function activeFilters(full = false) {
   const st = app.settings; if (!st) return '';
   const parts = [(st.sources || []).map(sourceName).join(' + ')];
   for (const f of S.FILTER_FIELDS) {
     const v = st[f] || []; if (!v.length) continue;
-    const tag = { config: 'configuration ', sync: 'synchronization ' }[f] || '';   // 'standard' alone would be ambiguous
-    parts.push(v.length > 3 ? `${v.length} ${FIELD_LABELS[f].toLowerCase()} values` : tag + v.join(', '));
+    const tag = full ? `${FIELD_LABELS[f]}: ` : ({ config: 'configuration ', sync: 'synchronization ' }[f] || '');
+    parts.push(!full && v.length > 3 ? `${v.length} ${FIELD_LABELS[f].toLowerCase()} values` : tag + v.join(', '));
   }
+  if (st.hours?.length) parts.push(`heat exposure ${st.hours.join('–')} h`);
+  if (st.dates?.some(Boolean)) parts.push(`assay dates ${st.dates.map((d) => d || 'any').join(' to ')}`);
+  if (st.undated) parts.push('including undated observations');
+  if (st.runs?.length) parts.push(full ? `Recorded runs: ${st.runs.join(', ')}` : `${st.runs.length} selected recorded runs`);
+  parts.push(st.quality ? 'standard exclusions on' : 'standard exclusions off');
+  if (st.excluded?.length) parts.push(`${st.excluded.length} manually excluded observations`);
   return parts.filter(Boolean).join(' · ');
 }
 function debounce(fn, ms) { let t; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; }

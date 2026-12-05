@@ -1,5 +1,5 @@
 // Row effect within genotype: shown only when the user asks for it (Questions section of the sidebar).
-import { h, clear, hint, analysisTable, download, plotWidth } from './ui.js';
+import { h, clear, hint, analysisTable, download, plotWidth, narrow } from './ui.js';
 import { rowEffect, nonIntegerRows } from './rowfx.js';
 import { rowEffectPlot } from './plots.js';
 import { toCsv } from './csvout.js';
@@ -37,7 +37,7 @@ export function createRowEffect(app) {
       const docked = helpDocked();
       const width = plotWidth(Math.floor(plot.clientWidth || el.clientWidth - 44 || 900), docked);
       caption = chartCaption(view, app.sourceName);
-      plot.innerHTML = rowEffectPlot({ rows, width, note: [dateRangeNote(app.settings, dataDateSpan(app.rows))], maxCols: docked ? 1 : 3 }).svg;
+      plot.innerHTML = rowEffectPlot({ rows, width, note: [dateRangeNote(app.settings, dataDateSpan(app.rows))], maxCols: docked || narrow() ? 1 : 3 }).svg;
       const shown = rows.map((r) => ({ panel: r.panel, row: r.row, rack: r.rack, n_obs: r.n_obs, genotype_adjusted_pts: Number.isFinite(r.genotype_adjusted) ? Math.round(r.genotype_adjusted * 100) / 100 : '—', n_matched: r.n_matched, matched_pts: Number.isFinite(r.matched) ? Math.round(r.matched * 100) / 100 : '—' }));
       clear(table).append(analysisTable(shown, ['panel', 'row', 'rack', 'n_obs', 'genotype_adjusted_pts', 'n_matched', 'matched_pts']));
       clear(bar).append(h('button', { type: 'button', class: 'btn', id: 'rowfx-csv', text: 'Row effect CSV', onclick: () => download('row_effect_within_genotype.csv', toCsv(rows)) }),

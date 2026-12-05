@@ -29,11 +29,27 @@ export const circle = (x, y, r, fill, { opacity = 1, key = null, stroke = '' } =
   `<circle cx="${f2(x)}" cy="${f2(y)}" r="${r}" fill="${fill}"${opacity !== 1 ? ` fill-opacity="${opacity}"` : ''}${stroke ? ` stroke="${stroke}"` : ''}${key !== null ? ` data-k="${esc(key)}" class="mark"` : ''}/>`;
 
 // Legend laid out in rows; returns { svg, height }.
+function wrapLabel(label, maxChars) {
+  const rows = []; let row = '';
+  for (let word of String(label).split(/\s+/)) {
+    if (row && row.length + word.length + 1 > maxChars) { rows.push(row); row = ''; }
+    while (word.length > maxChars) { if (row) { rows.push(row); row = ''; } rows.push(word.slice(0, maxChars)); word = word.slice(maxChars); }
+    row = row ? `${row} ${word}` : word;
+  }
+  if (row) rows.push(row);
+  return rows.length ? rows : [''];
+}
 export function legend(entries, width, y0, { swatch = 'line' } = {}) {
   let x = 12, y = y0 + 14; const rowH = 21; const parts = [];
   for (const { label, color } of entries) {
     const w = 34 + label.length * 7.4;
     if (x + w > width - 8 && x > 12) { x = 12; y += rowH; }
+    if (width < 620 && w > width - 20) {
+      const rows = wrapLabel(label, Math.max(8, Math.floor((width - 46) / 7.4)));
+      parts.push(line(x, y - 4, x + 16, y - 4, { stroke: color, width: 2 }), circle(x + 8, y - 4, 3, color));
+      rows.forEach((row, i) => parts.push(text(x + 22, y + 16 * i, row, { size: 12 })));
+      y += (rows.length - 1) * 16; x = width; continue;
+    }
     parts.push(line(x, y - 4, x + 16, y - 4, { stroke: color, width: 2 }), circle(x + 8, y - 4, 3, color), text(x + 22, y, label, { size: 12 }));
     x += w;
   }
@@ -63,12 +79,15 @@ export function addCaption(svg, lines) {
 let clipSeq = 0;   // clip-path ids must be unique across every figure on the page (Safari resolves duplicates wrongly)
 // Facet grid. drawPanel(ctx) returns the marks for one panel given its scales.
 export function panelGrid({ panels, width, ncol, cellH, xDomain, yDomain, xTicks, yTicks, xFormat = fmtNum, yFormat = fmtNum, drawPanel, xTitle, yTitle, legendEntries = [], gridX = false, note = '', legendTop = false }) {
-  const left = Array.isArray(yTitle) ? 72 : 56, right = 16, strip = 26, axis = 36;   // a two-line y title needs a wider left margin
+  const left = Array.isArray(yTitle) ? 72 : 56, right = 16, axis = 36;   // a two-line y title needs a wider left margin
   const cellW = (width - 8) / ncol;
+  const panelLabels = panels.map((name) => width < 620 ? wrapLabel(name, Math.max(8, Math.floor((cellW - left - right - 12) / 7.8))) : [name]);
+  const strip = 26 + 16 * (Math.max(1, ...panelLabels.map((a) => a.length)) - 1);
+  cellH += strip - 26;
   const rows = Math.ceil(panels.length / ncol);
   const body = [];
   const uid = `clip${++clipSeq}`;
-  const notes = [].concat(note).filter(Boolean);   // lines above the panels (date cutoff in use, rack key, ...)
+  const notes = [].concat(note).filter(Boolean).flatMap((n) => width < 620 ? wrapLabel(n, Math.max(8, Math.floor((width - 12) / 7.8))) : [n]);
   let top = notes.length ? 4 + 17 * notes.length : 0;
   notes.forEach((n, i) => body.push(text(6, 14 + 17 * i, n, { size: 12.5, weight: 700, fill: '#9a4a00' })));
   if (legendTop) { const above = legend(legendEntries, width, top); body.push(above.svg); top += above.height; }
@@ -78,7 +97,7 @@ export function panelGrid({ panels, width, ncol, cellH, xDomain, yDomain, xTicks
     const px0 = ox + left, px1 = ox + cellW - right, py0 = oy + strip, py1 = oy + cellH - axis;
     const sx = scale(xDomain[0], xDomain[1], px0, px1), sy = scale(yDomain[0], yDomain[1], py1, py0);
     body.push(`<rect x="${f2(px0)}" y="${f2(oy)}" width="${f2(px1 - px0)}" height="${strip - 2}" fill="#eef2f1"/>`);
-    body.push(text((px0 + px1) / 2, oy + 17, name, { size: 12.5, weight: 700, anchor: 'middle' }));
+    panelLabels[i].forEach((label, j) => body.push(text((px0 + px1) / 2, oy + 17 + 16 * j, label, { size: 12.5, weight: 700, anchor: 'middle' })));
     for (const t of yTicks) { body.push(line(px0, sy(t), px1, sy(t))); body.push(text(px0 - 6, sy(t), yFormat(t), { size: 12, anchor: 'end', fill: '#6c7b83', baseline: 'middle' })); }
     for (const t of xTicks) { if (gridX) body.push(line(sx(t), py0, sx(t), py1)); body.push(text(sx(t), py1 + 18, xFormat(t), { size: 12, anchor: 'middle', fill: '#6c7b83' })); }
     body.push(`<g clip-path="url(#${uid}-${i})"><clipPath id="${uid}-${i}"><rect x="${f2(px0)}" y="${f2(py0 - 4)}" width="${f2(px1 - px0 + 0)}" height="${f2(py1 - py0 + 8)}"/></clipPath>`);

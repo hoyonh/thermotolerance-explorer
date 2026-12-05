@@ -12,7 +12,11 @@
     "test:bundled": "node tests/bundled.mjs",
     "test:bundled:safari": "THERMO_ENGINE=webkit node tests/bundled.mjs",
     "test:manuscript": "node tests/manuscript_auc.mjs",
-    "test:rowfx": "node tests/rowfx.mjs"
+    "test:rowfx": "node tests/rowfx.mjs",
+    "test:mobile": "node tests/mobile.mjs",
+    "test:mobile:safari": "THERMO_ENGINE=webkit node tests/mobile.mjs",
+    "test:hash": "node tests/sha256.mjs",
+    "test:lan": "node tests/lan.mjs"
   },
   "engines": {
     "node": ">=20"

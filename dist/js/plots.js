@@ -127,12 +127,12 @@ export function trendPlot({ daily, difference = false, width = 900, note = '' })
 }
 
 // Matched curves: one panel per date / experiment, a line per matched block and group.
-export function pairedCurvePlot({ pairs, width = 900, note = '' }) {
+export function pairedCurvePlot({ pairs, width = 900, note = '', maxCols = 3 }) {
   const panels = unique(pairs.map((p) => p.pair_panel)).sort(rCompare);
   const ref = pairs[0].reference, cmp = pairs[0].comparison;
   const hours = pairs.map((p) => p.hours);
   const [x0, x1] = padDomain(Math.min(...hours), Math.max(...hours), 0.05);
-  const ncol = Math.min(width < 620 ? 1 : 3, panels.length);
+  const ncol = Math.min(width < 620 ? 1 : maxCols, panels.length);
   const drawPanel = ({ name, sx, sy }) => {
     const out = [];
     const z = pairs.filter((p) => p.pair_panel === name);

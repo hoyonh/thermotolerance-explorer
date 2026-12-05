@@ -1,5 +1,5 @@
 // Paired-date comparison card: contemporaneous groups matched on date, hour and conditions.
-import { h, clear, hint, field, select, setOptions, checkbox, tabs, analysisTable, download, explain, plotWidth } from './ui.js';
+import { h, clear, hint, field, select, setOptions, checkbox, tabs, analysisTable, download, explain, plotWidth, narrow } from './ui.js';
 import { pairDates, matchIndex, pairedDaily, pairedPeriodSummary } from './pairing.js';
 import { assignTimePeriod } from './periods.js';
 import { filterData, selectGroupDates } from './data.js';
@@ -233,7 +233,7 @@ export function createPairing(app) {
       const page = safePage(p().page, pages); p().page = page; pageIn.value = page;
       curveCount.textContent = `${names.length} matched date/experiment panels · ${pages} pages`;
       const pageNames = new Set(names.slice((page - 1) * PAGE, page * PAGE)); const pagePairs = sel.filter((r) => pageNames.has(r.pair_panel));
-      if (pagePairs.length) curveBox.innerHTML = pairedCurvePlot({ pairs: pagePairs, width, note: dateRangeNote(app.settings, dataDateSpan(app.rows)) }).svg; else clear(curveBox).append(message('No matched curves for these groups and conditions.'));
+      if (pagePairs.length) curveBox.innerHTML = pairedCurvePlot({ pairs: pagePairs, width, note: dateRangeNote(app.settings, dataDateSpan(app.rows)), maxCols: narrow() ? 1 : 3 }).svg; else clear(curveBox).append(message('No matched curves for these groups and conditions.'));
       cur = { daily, pages: pagePairs };
       completeBox.input.checked = p().complete_only;
       renderAcrossHours(sel, width);
