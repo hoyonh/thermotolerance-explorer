@@ -1,5 +1,5 @@
 // Paired-date comparison card: contemporaneous groups matched on date, hour and conditions.
-import { h, clear, hint, field, select, setOptions, checkbox, tabs, analysisTable, download, explain } from './ui.js';
+import { h, clear, hint, field, select, setOptions, checkbox, tabs, analysisTable, download, explain, plotWidth } from './ui.js';
 import { pairDates, matchIndex, pairedDaily, pairedPeriodSummary } from './pairing.js';
 import { assignTimePeriod } from './periods.js';
 import { filterData, selectGroupDates } from './data.js';
@@ -225,7 +225,7 @@ export function createPairing(app) {
           periodMessage.append(h('p', { class: 'paired-change', text: `Recent − historic: reference ${sign(re.reference_mean - hi.reference_mean)} pp · comparison ${sign(re.comparison_mean - hi.comparison_mean)} pp · paired gap ${sign(re.difference_pp - hi.difference_pp)} pp.` }));
         }
       }
-      const width = Math.max(620, Math.floor(absBox.clientWidth || el.clientWidth - 44 || 900));
+      const width = plotWidth(Math.floor(absBox.clientWidth || el.clientWidth - 44 || 900));
       if (daily.length) { clear(absBox); absBox.innerHTML = trendPlot({ daily, width, note: dateRangeNote(app.settings, dataDateSpan(app.rows)) }).svg; clear(diffBox); diffBox.innerHTML = trendPlot({ daily, difference: true, width, note: dateRangeNote(app.settings, dataDateSpan(app.rows)) }).svg; }
       else for (const b of [absBox, diffBox]) clear(b).append(message('No paired observations at this time point. Choose a matched condition combination or check the pairing audit.'));
       clear(periodTable).append(analysisTable(periods, ['period', 'n_dates', 'n_blocks', 'reference_mean', 'comparison_mean', 'difference_pp', 'difference_se']));

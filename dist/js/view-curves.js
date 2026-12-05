@@ -1,5 +1,5 @@
 // Survival-curve card: controls, data notice, panel pages, SVG figure with hover and click, exports.
-import { h, clear, hint, field, select, download, svgToPng, toast } from './ui.js';
+import { h, clear, hint, field, select, download, svgToPng, toast, plotWidth, nearestMark, usingTouch } from './ui.js';
 import { separatedFields } from './separation.js';
 import * as S from './settings.js';
 import { describeDateSelection, plateIdentified, RACK_LAST_ROW } from './data.js';
@@ -139,8 +139,13 @@ export function createCurves(app) {
     tip.style.left = `${Math.min(e.clientX + 14, window.innerWidth - 330)}px`; tip.style.top = `${e.clientY + 14}px`;
   });
   plot.addEventListener('mouseleave', () => { tip.hidden = true; });
+  // Touch: a tap selects the nearest point within a finger's width, and a tap away from the points closes the card.
+  const awayFromCard = (e) => { if (usingTouch() && !card.hidden && !card.contains(e.target) && !plot.contains(e.target)) hideCard(); };
+  document.addEventListener('pointerdown', awayFromCard, true); document.addEventListener('touchstart', awayFromCard, { capture: true, passive: true });
   plot.addEventListener('click', (e) => {
-    const m = e.target.closest?.('.mark'); if (!m) return;
+    const touch = usingTouch();
+    const m = e.target.closest?.('.mark') || (touch ? nearestMark(plot, e.clientX, e.clientY) : null);
+    if (!m) { if (touch) hideCard(); return; }
     app.selected = m.getAttribute('data-k');
     document.dispatchEvent(new CustomEvent('thermo:select'));
     showCard(app.selected, e);
@@ -201,7 +206,7 @@ export function createCurves(app) {
       const names = pagePanels(view.panels, page); const set = new Set(names);
       const rows = view.dec.rows.filter((r) => set.has(r.panel)); const summary = view.summary.filter((x) => set.has(x.panel));
       const docked = helpDocked();   // one panel per row while the help panel takes up the side
-      const width = Math.max(docked ? 480 : 620, Math.floor(plot.clientWidth || plot.parentElement.clientWidth - 44 || 900));
+      const width = plotWidth(Math.floor(plot.clientWidth || plot.parentElement.clientWidth - 44 || 900), docked);
       const out = curvePlot({ rows, summary, panels: names, mode: s().mode, uncertainty: s().uncertainty, order: view.order, width, note: [S.dateRangeNote(s(), S.dataDateSpan(app.rows)), rackKey(view)], dashed: dashedRacks(view), maxCols: docked ? 1 : 3 });
       plot.innerHTML = out.svg;
       current = { view, svg: addCaption(out.svg, [caption.textContent, key.textContent]), byId: new Map(rows.map((r) => [r.observation_id, r])), byMean: new Map(summary.map((x) => [`mean::${x.panel}::${x.curve}::${x.hours}`, x])) };

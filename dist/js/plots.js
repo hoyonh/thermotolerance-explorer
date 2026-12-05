@@ -37,7 +37,7 @@ export function curvePlot({ rows, summary, panels, mode, uncertainty, order, wid
   const hours = rows.map((r) => r.hours).filter(Number.isFinite);
   const spacing = hourSpacing(hours); const slotOf = new Map(order.map((c, i) => [c, i]));
   const [x0, x1] = padDomain(Math.min(...hours), Math.max(...hours), 0.05);
-  const ncol = Math.min(maxCols, panels.length);
+  const ncol = Math.min(width < 620 ? 1 : maxCols, panels.length);   // narrow (phone) figures: one panel per row
   const byPanel = new Map(panels.map((p) => [p, { rows: [], summary: [] }]));
   rows.forEach((r) => byPanel.get(r.panel)?.rows.push(r));
   summary.forEach((s) => byPanel.get(s.panel)?.summary.push(s));
@@ -78,7 +78,7 @@ export function curvePlot({ rows, summary, panels, mode, uncertainty, order, wid
     return out.join('');
   };
   const g = panelGrid({ note,
-    panels, width, ncol, cellH: panels.length === 1 ? 420 : 250, xDomain: [x0, x1], yDomain: [-3, 103], xTicks: hourTicks(hours), yTicks: [0, 25, 50, 75, 100],
+    panels, width, ncol, cellH: panels.length === 1 ? Math.min(420, Math.round(width * 0.95)) : 250, xDomain: [x0, x1], yDomain: [-3, 103], xTicks: hourTicks(hours), yTicks: [0, 25, 50, 75, 100],
     drawPanel, xTitle: 'Heat exposure (hours)', yTitle: 'Survival (%)', legendEntries: order.map((c) => ({ label: c, color: colors[c] })), legendTop: order.length <= LEGEND_TOP_MAX,
   });
   return { svg: wrapSvg(width, g.height, g.body, 'Survival curves'), height: g.height };
@@ -86,8 +86,10 @@ export function curvePlot({ rows, summary, panels, mode, uncertainty, order, wid
 
 const SERIES = ['#287d75', '#b46187'];
 const PERIOD_COLORS = { Historic: '#496b8a', Recent: '#c26b39' };
-const dateTicks = (d0, d1) => {
-  const span = d1 - d0; const step = [1, 2, 7, 14, 30, 61, 91, 183, 365].find((s) => span / s <= 7) ?? 730;
+const dateTicks = (d0, d1, width = 900) => {
+  const most = width < 620 ? 3 : 7;   // ISO dates need about 75 px each
+  const steps = width < 620 ? [1, 2, 3, 4, 7, 14, 30, 61, 91, 183, 365] : [1, 2, 7, 14, 30, 61, 91, 183, 365];
+  const span = d1 - d0; const step = steps.find((s) => span / s <= most) ?? 730;
   const out = []; for (let v = Math.ceil(d0 / step) * step; v <= d1; v += step) out.push(v);
   return out.length ? out : [d0, d1];
 };
@@ -118,7 +120,7 @@ export function trendPlot({ daily, difference = false, width = 900, note = '' })
     return out.join('');
   };
   const g = panelGrid({ note,
-    panels: [title], width, ncol: 1, cellH: 300, xDomain: [d0, d1], yDomain: [yLo, yHi], xTicks: dateTicks(d0, d1), yTicks, xFormat: (v) => isoFromDay(v),
+    panels: [title], width, ncol: 1, cellH: 300, xDomain: [d0, d1], yDomain: [yLo, yHi], xTicks: dateTicks(d0, d1, width), yTicks, xFormat: (v) => isoFromDay(v),
     drawPanel, xTitle: `Assay date · recent begins ${daily[0].recent_from}`, yTitle: difference ? 'Comparison − reference (percentage points)' : 'Survival (%)', legendEntries: entries, gridX: false,
   });
   return { svg: wrapSvg(width, g.height, g.body, title), height: g.height };
@@ -130,7 +132,7 @@ export function pairedCurvePlot({ pairs, width = 900, note = '' }) {
   const ref = pairs[0].reference, cmp = pairs[0].comparison;
   const hours = pairs.map((p) => p.hours);
   const [x0, x1] = padDomain(Math.min(...hours), Math.max(...hours), 0.05);
-  const ncol = Math.min(3, panels.length);
+  const ncol = Math.min(width < 620 ? 1 : 3, panels.length);
   const drawPanel = ({ name, sx, sy }) => {
     const out = [];
     const z = pairs.filter((p) => p.pair_panel === name);
@@ -202,7 +204,7 @@ export function aucGapPlot({ daily, width = 900, note = '' }) {
     return out.join('');
   };
   const g = panelGrid({ note,
-    panels: ['AUC gap per assay date (comparison − reference)'], width, ncol: 1, cellH: 300, xDomain: [d0, d1], yDomain: [y0, y1], xTicks: dateTicks(d0, d1), yTicks: niceTicks(y0, y1, 5), xFormat: (v) => isoFromDay(v),
+    panels: ['AUC gap per assay date (comparison − reference)'], width, ncol: 1, cellH: 300, xDomain: [d0, d1], yDomain: [y0, y1], xTicks: dateTicks(d0, d1, width), yTicks: niceTicks(y0, y1, 5), xFormat: (v) => isoFromDay(v),
     drawPanel, xTitle: `Assay date · recent begins ${daily[0].recent_from}`, yTitle: 'AUC gap (% survival × hours)',
     legendEntries: Object.entries(PERIOD_COLORS).map(([label, color]) => ({ label, color })),
   });
@@ -234,7 +236,7 @@ export function rowEffectPlot({ rows, width = 900, note = '' , maxCols = 3 }) {
     return out.join('');
   };
   const rowTicks = [...new Set(xs.map(Math.round))].sort((a, b) => a - b);
-  const g = panelGrid({ note, panels, width, ncol: Math.min(maxCols, panels.length), cellH: panels.length === 1 ? 380 : 250, xDomain: [x0, x1], yDomain: [y0, y1], xTicks: rowTicks, yTicks: niceTicks(y0, y1, 5),
+  const g = panelGrid({ note, panels, width, ncol: Math.min(width < 620 ? 1 : maxCols, panels.length), cellH: panels.length === 1 ? Math.min(380, Math.round(width * 1.05)) : 250, xDomain: [x0, x1], yDomain: [y0, y1], xTicks: rowTicks, yTicks: niceTicks(y0, y1, 5),
     drawPanel, xTitle: 'Row position', yTitle: ['Deviation from mean', '(percentage points)'],
     legendEntries: [{ label: 'Genotype', color: G }, { label: 'Genotype + experiment (same recorded run)', color: M }] });
   return { svg: wrapSvg(width, g.height, g.body, 'Row effect within genotype'), height: g.height };

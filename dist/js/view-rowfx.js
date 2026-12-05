@@ -1,5 +1,5 @@
 // Row effect within genotype: shown only when the user asks for it (Questions section of the sidebar).
-import { h, clear, hint, analysisTable, download } from './ui.js';
+import { h, clear, hint, analysisTable, download, plotWidth } from './ui.js';
 import { rowEffect, nonIntegerRows } from './rowfx.js';
 import { rowEffectPlot } from './plots.js';
 import { toCsv } from './csvout.js';
@@ -35,7 +35,7 @@ export function createRowEffect(app) {
       note.textContent = skipped ? `${skipped} plate${skipped === 1 ? '' : 's'} recorded at a non-integer row position (for example 5.5) ${skipped === 1 ? 'is' : 'are'} not included in this comparison.` : '';
       if (!rows.length) { clear(plot).append(message('No row-position comparison is possible: no genotype in the current selection was measured in two or more rows.')); clear(table); clear(bar); return; }
       const docked = helpDocked();
-      const width = Math.max(docked ? 480 : 620, Math.floor(plot.clientWidth || el.clientWidth - 44 || 900));
+      const width = plotWidth(Math.floor(plot.clientWidth || el.clientWidth - 44 || 900), docked);
       caption = chartCaption(view, app.sourceName);
       plot.innerHTML = rowEffectPlot({ rows, width, note: [dateRangeNote(app.settings, dataDateSpan(app.rows))], maxCols: docked ? 1 : 3 }).svg;
       const shown = rows.map((r) => ({ panel: r.panel, row: r.row, rack: r.rack, n_obs: r.n_obs, genotype_adjusted_pts: Number.isFinite(r.genotype_adjusted) ? Math.round(r.genotype_adjusted * 100) / 100 : '—', n_matched: r.n_matched, matched_pts: Number.isFinite(r.matched) ? Math.round(r.matched * 100) / 100 : '—' }));

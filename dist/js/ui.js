@@ -190,8 +190,43 @@ export function svgToPng(svg, scaleFactor = 2) {
   });
 }
 
+// Phones and other narrow screens (the same breakpoint as the one-column layout in style.css).
+export const PHONE_QUERY = '(max-width: 720px), (max-height: 500px) and (hover: none)';   // portrait phones, and phones turned sideways
+export const narrow = () => window.matchMedia(PHONE_QUERY).matches;
+// True when the last pointer used was a finger or pen (or, before any pointer event, when the screen has no hover).
+let lastPointer = null;
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType || lastPointer; }, true);
+  window.addEventListener('touchstart', () => { lastPointer = 'touch'; }, { capture: true, passive: true });
+  window.addEventListener('mousedown', (e) => { if (!e.sourceCapabilities?.firesTouchEvents && lastPointer === null) lastPointer = 'mouse'; }, true);
+}
+export const usingTouch = () => (lastPointer ? lastPointer !== 'mouse' : window.matchMedia('(hover: none)').matches);
+// Figure width for the space available. Below 620 px (phones) the figure is drawn at the real width, so its text keeps
+// its size instead of being scaled down; wider screens keep the former minimum widths.
+export const plotWidth = (avail, docked = false) => (docked || avail >= 620 ? Math.max(docked ? 480 : 620, avail) : Math.max(260, avail));
+// The data mark nearest to a touch point, within radius CSS pixels (points are small; fingers are not).
+export function nearestMark(container, x, y, radius = 22) {
+  let best = null, bestD = radius * radius;
+  for (const m of container.querySelectorAll('.mark')) {
+    const r = m.getBoundingClientRect(); const dx = r.left + r.width / 2 - x, dy = r.top + r.height / 2 - y; const d = dx * dx + dy * dy;
+    if (d <= bestD) { best = m; bestD = d; }
+  }
+  return best;
+}
+// Touch: a tap away from a data point, or scrolling, hides hover tooltips (touch has no mouseleave to do it).
+let touchTipsReady = false;
+export function hideTipsOnTouch() {
+  if (touchTipsReady) return; touchTipsReady = true;
+  const hide = () => document.querySelectorAll('.plot-tip').forEach((t) => { t.hidden = true; });
+  const away = (e) => { if (usingTouch() && !e.target.closest?.('.mark')) hide(); };
+  document.addEventListener('pointerdown', away, true); document.addEventListener('touchstart', away, { capture: true, passive: true });
+  window.addEventListener('scroll', () => { if (narrow()) hide(); }, { passive: true });
+}
+
 let toastHost;
-export function toast(message, kind = 'message', sticky = false) {
+// routine: a confirmation that something loaded as expected; not shown on phones, where it would cover the first screen.
+export function toast(message, kind = 'message', sticky = false, { routine = false } = {}) {
+  if (routine && narrow()) return null;
   if (!toastHost) { toastHost = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' }); document.body.append(toastHost); }
   const close = () => t.remove();
   const t = h('div', { class: `toast ${kind}` }, h('span', { text: message }), h('button', { type: 'button', class: 'toast-x', 'aria-label': 'Dismiss', text: '×', onclick: close }));

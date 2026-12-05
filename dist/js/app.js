@@ -1,6 +1,6 @@
 // Thermotolerance viewer: application shell, data loading, sidebar filters and the render loop.
 import * as T from './index.js';
-import { h, clear, hint, field, select, setOptions, checkbox, multiSelect, toast, download, infoTip, nextId } from './ui.js';
+import { h, clear, hint, field, select, setOptions, checkbox, multiSelect, toast, download, infoTip, nextId, narrow, hideTipsOnTouch } from './ui.js';
 import * as S from './settings.js';
 import { filtered, decorated, keepSourcesApart, curveSummary, curveOrder, panelList, Invalid } from './pipeline.js';
 import { describeCode, parseGlossaryFile, emptyGlossary } from './glossary.js';
@@ -99,7 +99,7 @@ export async function loadSource(source, file) {
     rebuildRows();
     resetForData([source]);
     refreshFileList();
-    toast(`${source}: ${frame.rows.length.toLocaleString('en-US')} rows loaded from ${file.name}.`);
+    toast(`${source}: ${frame.rows.length.toLocaleString('en-US')} rows loaded from ${file.name}.`, 'message', false, { routine: true });
   } catch (e) {
     toast(`Cannot use ${file.name} as the ${source} file: ${e.message} The previous data were kept.`, 'error', true);
   }
@@ -118,7 +118,7 @@ export async function loadGlossaryFiles(files) {
     catch (e) { toast(`${f.name}: ${e.message}`, 'error', true); }
   }
   for (const g of entries) { app.glossary[g.kind] = g.rows; app.glossaryFiles = [...app.glossaryFiles.filter((x) => x.kind !== g.kind), { kind: g.kind, name: g.name }]; }
-  if (entries.length) { refreshChoices(); refreshFileList(); app.update(); toast(`Glossary loaded (${entries.map((g) => g.name).join(', ')}).`); }
+  if (entries.length) { refreshChoices(); refreshFileList(); app.update(); toast(`Glossary loaded (${entries.map((g) => g.name).join(', ')}).`, 'message', false, { routine: true }); }
 }
 
 // ---- sidebar -------------------------------------------------------------------------------
@@ -590,8 +590,20 @@ export function start() {
   const metrics = h('div', { class: 'metrics', id: 'metrics' });
   const curves = createCurves(app); const rowfx = createRowEffect(app); const auc = createAuc(app); const pairing = createPairing(app); const detail = createDetail(app);
   const main = h('div', { class: 'main-content' }, welcome, metrics, curves.el, rowfx.el, auc.el, pairing.el, detail.el);
+  // Phones: the figures come first and the sidebar opens from this bar, which also says which filters are in use.
+  const filterToggle = h('button', { type: 'button', class: 'btn primary', id: 'filters-toggle', 'aria-expanded': 'false', 'aria-controls': 'filters-panel', text: 'Filters' });
+  const filterSummary = h('div', { class: 'filter-summary', id: 'filter-summary' });
+  const setFiltersOpen = (open) => {
+    document.body.classList.toggle('filters-open', open); filterToggle.setAttribute('aria-expanded', String(open));
+    filterToggle.textContent = open ? 'Show figures' : 'Filters';
+    if (!open) main.scrollIntoView({ block: 'start' }); else window.scrollTo({ top: 0 });
+  };
+  filterToggle.addEventListener('click', () => setFiltersOpen(!document.body.classList.contains('filters-open')));
+  side.id = 'filters-panel';
+  const filterBar = h('div', { class: 'filter-bar', id: 'filter-bar' }, filterToggle, filterSummary);
   // while a question is active, the AUC and paired-date cards (which say nothing about row position) are hidden
   app.sections = [
+    { render() { filterSummary.textContent = activeFilters(); }, syncControls() {} },
     { render(view) { welcome.hidden = !view.empty; metrics.hidden = !view.ok; for (const el of [curves.el, detail.el]) el.hidden = !!view.empty; for (const el of [auc.el, pairing.el]) el.hidden = !!view.empty || !!app.question; if (view.ok) renderMetrics(metrics, view); }, syncControls() {} },
     { render(view) { renderPeriodSummary(view); }, syncControls() {} },
     curves, rowfx, auc, pairing, detail,
@@ -599,7 +611,7 @@ export function start() {
   root.append(
     h('div', { class: 'topbar' }, h('div', {}, h('div', { class: 'eyebrow', text: 'THERMO / DATA WORKSPACE' }), h('h1', { text: 'Thermotolerance explorer' }), h('p', {}, 'Heat survival of ', h('i', { text: 'C. elegans' }), '. Follow the curve. Find the experiment behind it.')),
       h('span', { class: 'local-badge', text: 'RUNS IN YOUR BROWSER · NOTHING UPLOADED' })),
-    h('div', { class: 'workspace' }, side, main),
+    h('div', { class: 'workspace' }, filterBar, side, main),
     h('div', { class: 'footer' }, 'THERMOTOLERANCE EXPLORER', h('span', { text: 'Computed in your browser · traceable observations · reproducible views' })));
   app.syncAll = syncControls;
   app.sourceName = sourceName;
@@ -611,9 +623,24 @@ export function start() {
     resetFilters(true);
   };
   refreshChoices(); syncControls(); detectProjectData(); detectBundledData();
-  window.addEventListener('resize', debounce(() => app.update(), 200));
+  // Figures depend only on the width. Phones resize the window height while scrolling (the address bar shows and hides),
+  // which must not redraw the figures or close an open point card.
+  let lastWidth = window.innerWidth;
+  window.addEventListener('resize', debounce(() => { if (window.innerWidth === lastWidth) return; lastWidth = window.innerWidth; app.update(); }, 200));
+  hideTipsOnTouch();
   render();
   window.thermo = app;   // handle for the browser tests
+}
+// The filters in use, in one line (shown beside the Filters button on phones).
+function activeFilters() {
+  const st = app.settings; if (!st) return '';
+  const parts = [(st.sources || []).map(sourceName).join(' + ')];
+  for (const f of S.FILTER_FIELDS) {
+    const v = st[f] || []; if (!v.length) continue;
+    const tag = { config: 'configuration ', sync: 'synchronization ' }[f] || '';   // 'standard' alone would be ambiguous
+    parts.push(v.length > 3 ? `${v.length} ${FIELD_LABELS[f].toLowerCase()} values` : tag + v.join(', '));
+  }
+  return parts.filter(Boolean).join(' · ');
 }
 function debounce(fn, ms) { let t; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; }
 

@@ -149,3 +149,36 @@ body.help-docked .toasts { right:432px; max-width:380px; }
 .explain details.how summary { font-size:12px; }
 #pair-rules > summary { font-size:14px; font-weight:600; }
 #pair-rules > summary + * { margin-top:10px; }
+
+/* Phones (≤720 px): figures first; the sidebar opens from a bar that stays at the top and lists the filters in use.
+   Nothing here applies to wider screens. */
+.filter-bar { display:none; }
+@media(max-width:720px), (max-height:500px) and (hover:none) {
+  .workspace { display:block; } .filters { position:static; max-height:none; margin-bottom:20px; } .local-badge { display:none; }
+  .filter-bar { display:flex; align-items:center; gap:10px; position:sticky; top:0; z-index:50; background:var(--paper); padding:8px 0; margin-bottom:6px; }
+  .filter-bar .btn { flex:none; }
+  .filter-summary { font-size:13px; color:var(--muted); line-height:1.35; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  body:not(.filters-open) .filters { display:none; }
+  .main-content { scroll-margin-top:60px; }
+  .topbar { padding:12px 0 8px; } .eyebrow { display:none; } h1 { font-size:24px; margin-bottom:4px; }
+  .topbar p { font-size:13px; }
+  .metrics { padding:6px 12px; column-gap:14px; margin-bottom:10px; } .metric-value { font-size:16px; }
+  .card { padding:14px; }
+  /* the figure directly under its title; its menus, notes and exports follow it */
+  #curves-card { display:flex; flex-direction:column; }
+  #curves-card > * { order:5; }
+  #curves-card > .card-heading { order:0; margin-bottom:6px; }
+  #curves-card > .chart-caption { order:1; }
+  #curves-card > .plot { order:2; }
+  #curves-card > .chart-key { order:3; margin-top:6px; }
+  #curves-card > .export-bar { order:6; }
+  #curves-card > .hint { order:7; }
+  #curves-card > #curve-controls { order:4; border-top:1px solid #edf0ee; padding-top:12px; margin-top:4px; }
+  .card-heading .hint { display:none; }
+  .point-card { width:min(290px, calc(100vw - 48px)); }
+  .point-card-close { font-size:22px; padding:4px 6px; top:2px; right:2px; }
+  .toasts { left:12px; right:12px; bottom:12px; max-width:none; }
+  /* wide tables scroll sideways inside their box; a shadow marks the side with more columns */
+  .table-wrap { background:linear-gradient(to right, #fff 30%, rgba(255,255,255,0)) left/24px 100% no-repeat local, linear-gradient(to left, #fff 30%, rgba(255,255,255,0)) right/24px 100% no-repeat local, radial-gradient(farthest-side at 0 50%, rgba(33,58,73,.18), transparent) left/10px 100% no-repeat scroll, radial-gradient(farthest-side at 100% 50%, rgba(33,58,73,.18), transparent) right/10px 100% no-repeat scroll; }
+  .data-table tbody tr:nth-child(odd) { background:rgba(240,245,243,.55); }
+}
