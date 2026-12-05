@@ -64,3 +64,4 @@ to run the full phone layout checks against HTTP instead of localhost.
   https://doi.org/10.3389/fgene.2020.566948. See `DATA_LICENSE.md`.
 
 To cite the viewer or its data, cite the archived release, https://doi.org/10.5281/zenodo.24640613 (see `CITATION.cff`).
+Version 1.1.0 changes only the layout on phones; the data and calculations are those of the archived 1.0.0 release.
