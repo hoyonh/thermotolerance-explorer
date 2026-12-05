@@ -251,14 +251,16 @@ function buildSidebar() {
   ctl.questionBack = h('button', { type: 'button', class: 'btn quiet-button', id: 'question-back', text: 'Back to my view', hidden: true, onclick: leaveQuestion });
   const within = checkbox('Also show the within-genotype comparison', false, (v) => onSetting({ row_within_genotype: v }), { id: 'row-within' }); ctl.rowWithin = within.input; ctl.rowWithinBox = within.el;
   ctl.questionHelp = h('button', { type: 'button', class: 'btn primary quiet-button', id: 'question-help', text: 'How to read these figures', onclick: () => openRowHelp(app) });
-  side.append(h('div', { class: 'section-title', text: 'Questions' }), ctl.questionRow, ctl.questionBack, ctl.questionHelp, ctl.rowWithinBox, h('hr'));
-  side.append(h('div', { class: 'section-title', text: 'Data' }), ctl.show, ctl.bundledBox, ctl.ownData, h('hr'));
-  side.append(h('div', { class: 'section-title', text: 'Filters' }));
+  // The sidebar is built as sections so that phones can show them in another order (see arrangeSidebar).
+  const sec = (id, ...kids) => h('div', { class: 'side-sec', id }, ...kids);
+  const secQuestions = sec('sec-questions', h('div', { class: 'section-title', text: 'Questions' }), ctl.questionRow, ctl.questionBack, ctl.questionHelp, ctl.rowWithinBox, h('hr'));
+  const secData = sec('sec-data', h('div', { class: 'section-title', text: 'Data' }), ctl.show, ctl.bundledBox, ctl.ownData, h('hr'));
+  const secFilters = sec('sec-filters', h('div', { class: 'section-title', text: 'Filters' }));
   for (const f of S.FILTER_FIELDS) {
-    side.append(filterField(f));
-    if (f === 'bacteria') side.append(hint('JHU data are all OP50, SKKU mostly OP50-1.'));
+    secFilters.append(filterField(f));
+    if (f === 'bacteria') secFilters.append(hint('JHU data are all OP50, SKKU mostly OP50-1.'));
   }
-  side.append(h('div', { class: 'button-row' }, h('button', { type: 'button', class: 'btn', id: 'example', text: 'Example comparison', onclick: () => resetFilters(true) }), h('button', { type: 'button', class: 'btn', id: 'clear', text: 'Clear filters', onclick: () => resetFilters(false) })),
+  secFilters.append(h('div', { class: 'button-row' }, h('button', { type: 'button', class: 'btn', id: 'example', text: 'Example comparison', onclick: () => resetFilters(true) }), h('button', { type: 'button', class: 'btn', id: 'clear', text: 'Clear filters', onclick: () => resetFilters(false) })),
     hint('Filters combine by intersection.'));
   const cmp = checkbox('Compare time periods', false, (v) => onSetting({ compare_periods: v }), { id: 'compare_periods' });
   ctl.compare = cmp.input;
@@ -279,7 +281,7 @@ function buildSidebar() {
     h('div', { id: 'period-help-equal' }, hint('The distinct assay dates in the current selection are split, in order, into periods with near-equal numbers of dates. Works best with one strain selected; with several, the dates are pooled.')));
   ctl.periodSummary = h('div', { class: 'hint period-summary', id: 'period_summary' });
   ctl.periodBox.append(field('Periods from', ctl.periodMethod), ctl.cutoffBlock, ctl.equalBlock, ctl.periodSummary);
-  side.append(h('div', { class: 'control-group' }, cmp.el, ctl.periodBox));
+  const secPeriods = sec('sec-periods', h('div', { class: 'control-group' }, cmp.el, ctl.periodBox));
   ctl.dateFrom = h('input', { type: 'date', class: 'form-control', id: 'date-from', 'aria-label': 'Assay dates from' });
   ctl.dateTo = h('input', { type: 'date', class: 'form-control', id: 'date-to', 'aria-label': 'Assay dates to' });
   const dateChange = () => onSetting({ dates: [ctl.dateFrom.value || null, ctl.dateTo.value || null] });
@@ -302,20 +304,46 @@ function buildSidebar() {
   };
   ctl.hoursFrom.addEventListener('input', hoursChange('from')); ctl.hoursTo.addEventListener('input', hoursChange('to'));
   ctl.runs = multiSelect({ placeholder: 'All recorded runs', onChange: (v) => onSetting({ runs: v }) }); ctl.runs.input.id = 'ms-runs';
-  side.append(h('div', { class: 'control-group' }, h('div', { class: 'group-title', text: 'Dates, hours & experiments' }),
+  const datesGroup = (h('div', { class: 'control-group' }, h('div', { class: 'group-title', text: 'Dates, hours & experiments' }),
     h('div', { class: 'form-group' }, h('div', { class: 'control-label', text: 'Assay dates' }), h('div', { class: 'date-pair' }, ctl.dateFrom, h('span', { text: 'to' }), ctl.dateTo)),
     h('div', { class: 'hint date-coverage-wrap' }, ctl.coverage, ctl.fullRange), ctl.cutBox, undated.el,
     h('div', { class: 'form-group' }, h('div', { class: 'control-label', text: 'Heat exposure (hours)' }), ctl.hoursFrom, ctl.hoursTo, ctl.hoursText),
     field('Recorded runs', ctl.runs.el, { id: 'ms-runs' })));
   const quality = checkbox('Apply standard exclusions', true, (v) => onSetting({ quality: v }), { id: 'quality' }); ctl.quality = quality.input;
-  side.append(quality.el);
-
-  side.append(
+  ctl.datesNote = h('span', { class: 'sec-note', id: 'dates-note' });
+  const secDates = collapsible('sec-dates', 'Dates, hours & experiments', ctl.datesNote, [datesGroup, quality.el]);
+  const secKeep = collapsible('sec-keep', 'Keep this view', null, [
     h('hr'), h('div', { class: 'section-title', text: 'Keep this view' }),
     h('button', { type: 'button', class: 'btn', id: 'save-view', text: 'Save view (.json)', onclick: saveView }),
     (() => { const i = h('input', { type: 'file', accept: '.json,application/json', id: 'restore-view', class: 'file-input', 'aria-label': 'Restore a saved view' }); i.addEventListener('change', async () => { if (i.files[0]) await restoreView(i.files[0]); i.value = ''; }); return field('Restore a saved view', i, { id: 'restore-view' }); })(),
-    h('div', { class: 'hint', id: 'loaded_at' }));
+    h('div', { class: 'hint', id: 'loaded_at' })]);
+  ctl.sections = { secQuestions, secData, secFilters, secPeriods, secDates, secKeep };
+  side.append(secQuestions, secData, secFilters, secPeriods, secDates, secKeep);
   return side;
+}
+// A section that phones show folded under a heading button; the note beside the heading always states its current
+// settings, so a folded section never hides a change. Wider screens ignore the button and show the section as before.
+function collapsible(id, title, note, kids) {
+  const body = h('div', { class: 'sec-body', id: `${id}-body` }, ...kids);
+  const toggle = h('button', { type: 'button', class: 'sec-toggle', id: `${id}-toggle`, 'aria-expanded': 'false', 'aria-controls': `${id}-body` },
+    h('span', { class: 'sec-toggle-title', text: title }), ...(note ? [note] : []));
+  const el = h('div', { class: 'side-sec collapsible collapsed', id }, toggle, body);
+  toggle.addEventListener('click', () => { const open = el.classList.toggle('collapsed') === false; toggle.setAttribute('aria-expanded', String(open)); });
+  return el;
+}
+// Desktop keeps the original sidebar order. Phones put the main filters first; the nodes are moved (not only shown
+// in another order) so that screen readers and keyboard focus follow what is on screen.
+function arrangeSidebar(side, phone) {
+  const c = ctl.sections; const done = side.querySelector('#filters-done');
+  const order = phone ? [c.secFilters, c.secData, c.secQuestions, c.secPeriods, c.secDates, c.secKeep] : [c.secQuestions, c.secData, c.secFilters, c.secPeriods, c.secDates, c.secKeep];
+  side.append(...order, ...(done ? [done] : []));
+}
+// Current settings of the Dates, hours & experiments section, in a few words.
+function datesNote() {
+  const st = app.settings; if (!st) return '';
+  const full = dateRange(); const d = st.dates || [];
+  const dates = !d.some(Boolean) || (d[0] === full[0] && d[1] === full[1]) ? 'all dates' : `${d[0] || '…'} to ${d[1] || '…'}`;
+  return [st.hours?.length ? `${st.hours.join('–')} h` : '', dates, st.undated ? 'with undated' : '', st.runs?.length ? `${st.runs.length} runs` : '', st.quality ? '' : 'standard exclusions off'].filter(Boolean).join(' · ');
 }
 
 const bundledFor = (src) => app.bundled?.datasets.filter((d) => d.source === src) || [];
@@ -608,9 +636,10 @@ export function start() {
     if (e.key === 'Escape' && narrow() && document.body.classList.contains('filters-open') && !document.querySelector('dialog[open]')) setFiltersOpen(false);
   });
   const filterBar = h('div', { class: 'filter-bar', id: 'filter-bar' }, filterToggle, filterSummary);
+  arrangeSidebar(side, narrow());
   // while a question is active, the AUC and paired-date cards (which say nothing about row position) are hidden
   app.sections = [
-    { render() { filterSummaryText.textContent = activeFilters(); }, syncControls() {} },
+    { render() { filterSummaryText.textContent = activeFilters(); ctl.datesNote.textContent = datesNote(); }, syncControls() {} },
     { render(view) { welcome.hidden = !view.empty; metrics.hidden = !view.ok; for (const el of [curves.el, detail.el]) el.hidden = !!view.empty; for (const el of [auc.el, pairing.el]) el.hidden = !!view.empty || !!app.question; if (view.ok) renderMetrics(metrics, view); }, syncControls() {} },
     { render(view) { renderPeriodSummary(view); }, syncControls() {} },
     curves, rowfx, auc, pairing, detail,
@@ -640,6 +669,7 @@ export function start() {
     if (!isNarrow && wasNarrow) {
       document.body.classList.remove('filters-open'); filterToggle.setAttribute('aria-expanded', 'false'); filterToggle.textContent = 'Filters';
     }
+    if (isNarrow !== wasNarrow) arrangeSidebar(side, isNarrow);
     lastWidth = window.innerWidth; wasNarrow = isNarrow; app.update();
   }, 200));
   hideTipsOnTouch();

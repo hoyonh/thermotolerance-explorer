@@ -152,7 +152,7 @@ body.help-docked .toasts { right:432px; max-width:380px; }
 
 /* Phones (≤720 px): figures first; the sidebar opens from a bar that stays at the top and lists the filters in use.
    Nothing here applies to wider screens. */
-.filter-bar, .filters-done { display:none; }
+.filter-bar, .filters-done, .sec-toggle { display:none; }
 @media(max-width:720px), (max-height:500px) and (hover:none) {
   .container { padding-left:max(12px, env(safe-area-inset-left)); padding-right:max(12px, env(safe-area-inset-right)); }
   .btn, .tab-btn, .link-button { min-height:44px; }
@@ -171,6 +171,18 @@ body.help-docked .toasts { right:432px; max-width:380px; }
   .table-controls { flex-wrap:wrap; gap:8px; }
   .table-controls .form-group { min-width:0; }
   .filters-done { display:block; width:100%; margin-top:16px; }
+  /* sections in phone order (Filters, Data, Questions, ...), one rule between each */
+  .side-sec > hr { display:none; }
+  .side-sec + .side-sec { border-top:1px solid var(--line); margin-top:16px; padding-top:14px; }
+  .side-sec > .control-group:first-child, .sec-body > .control-group:first-child { border-top:0; padding-top:0; margin-top:0; }
+  .sec-toggle { display:flex; flex-direction:column; align-items:flex-start; gap:2px; width:100%; min-height:44px; background:none; border:0; padding:4px 0; text-align:left; font-family:inherit; color:var(--ink); cursor:pointer; }
+  .sec-toggle-title { font-size:16px; font-weight:650; }
+  .sec-toggle-title::before { content:'▸'; display:inline-block; width:16px; color:var(--teal); transition:transform .15s; }
+  .collapsible:not(.collapsed) .sec-toggle-title::before { transform:rotate(90deg); }
+  .sec-note { font-size:13px; color:var(--muted); padding-left:16px; }
+  .collapsible.collapsed > .sec-body { display:none; }
+  .collapsible .sec-body { margin-top:10px; }
+  .collapsible .group-title, #sec-keep .section-title { display:none; }
   .workspace { display:block; } .filters { position:static; max-height:none; margin-bottom:20px; } .local-badge { display:none; }
   .filter-bar { display:flex; align-items:center; gap:10px; position:sticky; top:0; z-index:50; background:var(--paper); padding:8px 0; margin-bottom:6px; }
   .filter-bar .btn { flex:none; }
