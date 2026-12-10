@@ -1,3 +1,4 @@
+import {createQuickComparison} from './view-quick-comparison.js';
 // Survival-curve card: controls, data notice, panel pages, SVG figure with hover and click, exports.
 import { h, clear, hint, field, select, download, svgToPng, toast, plotWidth, nearestMark, usingTouch, narrow } from './ui.js';
 import { separatedFields } from './separation.js';
@@ -117,13 +118,13 @@ export function createCurves(app) {
   const card = h('div', { class: 'point-card', id: 'point-card', role: 'dialog', 'aria-label': 'Point details', hidden: true });
   const tip = h('div', { class: 'plot-tip', hidden: true, role: 'tooltip' });
   document.body.append(tip);
+  const quick = createQuickComparison();
   const exportBar = h('div', { class: 'export-bar' });
   const helpBtn = h('button', { type: 'button', class: 'btn', id: 'curves-help', text: 'How to read these figures', hidden: true, onclick: () => openRowHelp(app) });   // shown while the row-position question is active
   const el = h('div', { class: 'card', id: 'curves-card' },
     h('div', { class: 'card-heading' }, h('h2', { text: 'Survival curves' }), helpBtn, h('span', { class: 'hint', text: 'Hover to inspect · click a point for details' })),
     controls,
-    notice, pagination, caption, key, plot, card, exportBar,
-    hint('Individual observations are drawn slightly to the side of their hour, a separate slot for each curve, so overlapping points can be told apart; means, lines and error bars sit at the true hours, and hover shows the true hours. Figure exports use the displayed panel page. CSV exports contain all selected panels. Error bars are clipped at 0–100%; exact values are in Summary.'));
+    notice, pagination, caption, key, plot, quick.el, card, exportBar);
 
   let current = null;   // { view, svg, pageRows, byId, byMean }
   plot.addEventListener('mousemove', (e) => {
@@ -186,6 +187,7 @@ export function createCurves(app) {
     render(view) {
       helpBtn.hidden = !app.question; noteMore();
       current = null; tip.hidden = true; card.hidden = true; clear(caption); clear(key);
+      quick.render(view, {question:!!app.question});
       const dis = !view.ok;
       for (const x of [controls, notice, pagination, exportBar]) x.hidden = false;
       if (dis) { clear(notice); clear(plot).append(message(view.message)); pagination.hidden = true; return; }

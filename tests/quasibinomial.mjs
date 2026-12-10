@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {quasibinomialTwoGroups,evidenceSymbol} from '../dist/js/quasibinomial.js';
+import {quickComparisons} from '../dist/js/quick-comparison.js';
+import {fTail1} from '../dist/js/rcompat.js';
+import {readCsv} from '../dist/js/csv.js';
+import {normaliseData} from '../dist/js/data.js';
+import * as S from '../dist/js/settings.js';
+import {filtered,decorated,keepSourcesApart,curveSummary,curveOrder,panelList} from '../dist/js/pipeline.js';
+const cases=JSON.parse(readFileSync(new URL('fixtures/quasi-cases.json',import.meta.url))),ref=JSON.parse(readFileSync(new URL('fixtures/quasi-reference.json',import.meta.url))),by=new Map(Object.values(ref.results).map(r=>[r.case_id,r]));
+let checks=0,matched=0,boundaries=0,maxAbs=0,maxRelative=0;const check=(name,ok)=>{assert.ok(ok,name);checks++;};
+const near=(a,b)=>Math.abs(a-b)<=2e-8+2e-7*Math.max(Math.abs(a),Math.abs(b));
+for(const c of cases){const actual=quasibinomialTwoGroups(c.a,c.b),expected=by.get(c.case_id);if(actual.status!=='available'){const alive=[...c.a,...c.b].reduce((s,r)=>s+r.alive,0),dead=[...c.a,...c.b].reduce((s,r)=>s+r.dead,0);check(c.case_id+': expected unavailable cases remain explicit',!!actual.reason&&(actual.residual_df<=0||alive===0||dead===0||expected.error||!expected.converged));continue;}
+ check(c.case_id+': R model converged',!expected.error&&expected.converged);
+ check(c.case_id+': denominator degrees of freedom',actual.residual_df===expected.residual_df);
+ check(c.case_id+': Pearson dispersion agrees with R',near(actual.dispersion_raw,expected.dispersion_raw));
+ check(c.case_id+': floored dispersion agrees with R',near(actual.dispersion_used,expected.dispersion_used));
+ check(c.case_id+': F statistic agrees with R',near(actual.f_statistic,expected.f_statistic));
+ check(c.case_id+': P value agrees with manuscript function',near(actual.p_value,expected.manuscript_p_value));
+ check(c.case_id+': same significance symbol as manuscript calculation',actual.symbol===evidenceSymbol(expected.manuscript_p_value));
+ maxAbs=Math.max(maxAbs,Math.abs(actual.p_value-expected.manuscript_p_value));if(expected.manuscript_p_value>1e-12)maxRelative=Math.max(maxRelative,Math.abs(actual.p_value-expected.manuscript_p_value)/expected.manuscript_p_value);matched++;if(actual.boundary_group)boundaries++;
+}
+check('F tail at zero is one',fTail1(0,10)===1);check('F tail at infinity is zero',fTail1(Infinity,10)===0);
+check('invalid counts are refused',quasibinomialTwoGroups([{alive:-1,dead:10}],[{alive:2,dead:8},{alive:3,dead:7}]).status==='unavailable');
+check('insufficient residual degrees of freedom has no fallback',quasibinomialTwoGroups([{alive:1,dead:9}],[{alive:8,dead:2}]).p_value===null);
+const data=normaliseData(readCsv(readFileSync(new URL('../dist/data/skku_manuscript.csv',import.meta.url),'utf8')),'SKKU').rows;
+const s={...S.defaultSettings(),sources:['SKKU'],genotype:['wild type','sma-9(wk55)'],culture:['20°C'],bacteria:['OP50-1'],config:['standard'],sync:['standard'],dates:['1900-01-01','2100-01-01'],hours:[2,3.5]};
+function view(rows,settings=s){const f=filtered(rows,settings),dec=keepSourcesApart(decorated(f.data,f.settings),f.settings);return{ok:true,f,data:f.data,settings:f.settings,dec,summary:curveSummary(dec,f.settings),order:curveOrder(dec),panels:panelList(dec)};}
+const v=view(data),snapshot=JSON.stringify(v),results=quickComparisons(v);check('real default comparison is available at each duration',results.length===4&&results.every(r=>r.status==='available'));check('quick summary leaves every descriptive value and source row unchanged',JSON.stringify(v)===snapshot);
+for(const r of results){const a=v.dec.rows.filter(z=>z.curve===r.reference&&z.hours===r.hours),b=v.dec.rows.filter(z=>z.curve===r.comparison&&z.hours===r.hours);check('exact contributor IDs retained',r.reference_observation_ids===a.map(z=>z.observation_id).join(';')&&r.comparison_observation_ids===b.map(z=>z.observation_id).join(';'));}
+const coincident=view([...data,{...v.data[0],observation_id:'additional-plate'}]);
+const coincidentResult=quickComparisons(coincident).find(r=>r.hours===v.data[0].hours);
+const coincidentRows=coincident.dec.rows.filter(r=>r.hours===coincidentResult.hours);
+check('separate plates at the same rack position and duration remain available',coincidentResult.status==='available');
+check('plate counts include every selected plate observation',coincidentResult.reference_plates+coincidentResult.comparison_plates===coincidentRows.length);
+const direct=quasibinomialTwoGroups(coincidentRows.filter(r=>r.curve===coincidentResult.reference),coincidentRows.filter(r=>r.curve===coincidentResult.comparison));
+check('every coincident plate contributes to the count model',coincidentResult.p_value===direct.p_value);
+const mixed=structuredClone(v);mixed.dec.rows[0].culture='15°C';check('mixed conditions are not silently pooled',quickComparisons(mixed).every(r=>r.status==='unavailable'&&r.reason.includes('culture')));
+const cross=structuredClone(v);cross.dec.rows[0].source='JHU';check('laboratories cannot be pooled for inference',quickComparisons(cross).every(r=>r.status==='unavailable'&&r.reason.includes('source')));
+const missing=structuredClone(v);missing.dec.rows[0].plate_id='';check('inferred plate identity is not required for the count comparison',quickComparisons(missing).every(r=>r.status==='available'));
+check('three selected groups do not generate arbitrary pairwise tests',quickComparisons({...v,order:[...v.order,'third']}).length===0);
+check('row-position exploration remains descriptive',quickComparisons({...v,settings:{...s,group:'row_position'}}).length===0);
+check('period comparisons do not become pooled independent tests',quickComparisons({...v,settings:{...s,compare_periods:true}}).length===0);
+const adversarial=[[200,800,'wild type'],[10,0,'wild type'],[50,50,'sma-9(wk55)'],[50,50,'sma-9(wk55)']].map(([alive,dead,genotype],i)=>({...v.data[0],alive,dead,genotype,strain:genotype,hours:3,observation_id:'adversarial:'+i,plate_id:'adversarial:'+i,row:i+1,survival_pct:100*alive/(alive+dead)}));
+const opposite=quickComparisons(view(adversarial));check('opposite plate/count weighting directions are explicitly flagged',opposite.length===1&&opposite[0].direction_disagrees&&opposite[0].difference_pp===-10&&opposite[0].count_difference_pp>0);
+const unbalanced=structuredClone(v);unbalanced.dec.rows=unbalanced.dec.rows.filter(r=>!(r.curve==='sma-9(wk55)'&&r.hours===3));const missingDuration=quickComparisons(unbalanced).find(r=>r.hours===3);check('a missing group at a duration is unavailable rather than zero survival',missingDuration.p_value===null&&missingDuration.difference_pp===null&&missingDuration.comparison_observations===0);
+check('significance thresholds retain strict manuscript inequalities',evidenceSymbol(.05)==='NS'&&evidenceSymbol(.01)==='*'&&evidenceSymbol(.001)==='**');
+const run=view(data,{...s,unit:'run'}),runResults=quickComparisons(run);check('run weighting changes displayed differences but not count-model P values',runResults.every((r,i)=>r.p_value===results[i].p_value&&r.difference_weighting==='equal recorded runs'));
+mkdirSync(new URL('artifacts/',import.meta.url),{recursive:true});const report={result:'PASS',checks,matched,boundaries,max_absolute_p_error:maxAbs,max_relative_p_error:maxRelative,R_version:ref.R_version,R_function_sha256:ref.source_function_sha256};writeFileSync(new URL('artifacts/quasibinomial.json',import.meta.url),JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report,null,2));

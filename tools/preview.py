@@ -1,7 +1,7 @@
 """Serve the viewer on loopback only. Static files, plus a read-only /__data__/ route for the project's
 source CSVs and glossary files so the page can offer "Load project data folder".
 
-    python3 tools/preview.py [--port 8766] [--open] [--data DIR]
+    python3 tools/preview.py [--port 8874] [--open] [--data DIR]
 """
 import argparse
 import json
@@ -64,7 +64,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--port', type=int, default=8766)
+    ap.add_argument('--port', type=int, default=8874)
     ap.add_argument('--open', action='store_true')
     ap.add_argument('--data', default=str(ROOT.parents[1] / 'data'))
     ap.add_argument('--manuscript', default=None, help='manuscript CSV; opens by default, with a button for all SKKU data')

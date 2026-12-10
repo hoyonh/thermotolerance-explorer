@@ -36,7 +36,10 @@ export function curvePlot({ rows, summary, panels, mode, uncertainty, order, wid
   const colors = colorsFor(order);
   const hours = rows.map((r) => r.hours).filter(Number.isFinite);
   const spacing = hourSpacing(hours); const slotOf = new Map(order.map((c, i) => [c, i]));
-  const [x0, x1] = padDomain(Math.min(...hours), Math.max(...hours), 0.05);
+  // Reserve the full possible point-offset envelope before adding breathing room.
+  // More observations fill more of that envelope; padding only the true hours clips them.
+  const offsetRoom = OFFSET_SHARE * spacing / 2;
+  const [x0, x1] = padDomain(Math.min(...hours) - offsetRoom, Math.max(...hours) + offsetRoom, 0.05);
   const ncol = Math.min(width < 620 ? 1 : maxCols, panels.length);   // narrow (phone) figures: one panel per row
   const byPanel = new Map(panels.map((p) => [p, { rows: [], summary: [] }]));
   rows.forEach((r) => byPanel.get(r.panel)?.rows.push(r));

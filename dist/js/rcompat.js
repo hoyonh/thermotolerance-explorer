@@ -152,3 +152,10 @@ export function tQuantile(p, df) {
   for (let i = 0; i < 200 && hi - lo > 1e-13 * Math.max(1, hi); i++) { const mid = (lo + hi) / 2; if (tCdf(mid, df) < p) lo = mid; else hi = mid; }
   const q = (lo + hi) / 2; tCache.set(key, q); return q;
 }
+
+// Upper tail of F(1, df); the new two-group count test has one numerator df.
+export function fTail1(f, df) {
+  if (!(Number.isFinite(df) && df > 0) || Number.isNaN(f) || f < 0) return NaN;
+  if (f === Infinity) return 0;
+  return Math.max(0, Math.min(1, incompleteBeta(df / 2, .5, df / (df + f))));
+}
