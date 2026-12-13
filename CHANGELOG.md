@@ -38,3 +38,18 @@ The default continues to match the manuscript's 1,044 estimable comparisons.
 
 Statistical calculations were checked against the manuscript R function on
 1,044 estimable cases, with additional checks using the latest local dataset.
+
+## 1.1.0 — 2026-12-05
+
+- Put figures first on phones, with “Change comparison” opening the filters and
+  “Show figures” returning to the previous position. Keep the main filters first
+  and fold longer control sections.
+- Draw charts at the available phone width, stack panels, and wrap legends and
+  panel labels while retaining readable text sizes.
+- Add touch-sized controls, nearest-point selection and a bottom point-details
+  panel; allow wide tables to scroll horizontally.
+- Support data loading and file-hash checks over local Wi-Fi HTTP connections,
+  where the browser's Web Crypto API is unavailable. Add Chrome/WebKit mobile
+  layout and local-network loading checks.
+
+Bundled datasets and analytical calculations are unchanged from version 1.0.0.
