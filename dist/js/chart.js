@@ -78,12 +78,12 @@ export function addCaption(svg, lines) {
 
 let clipSeq = 0;   // clip-path ids must be unique across every figure on the page (Safari resolves duplicates wrongly)
 // Facet grid. drawPanel(ctx) returns the marks for one panel given its scales.
-export function panelGrid({ panels, width, ncol, cellH, xDomain, yDomain, xTicks, yTicks, xFormat = fmtNum, yFormat = fmtNum, drawPanel, xTitle, yTitle, legendEntries = [], gridX = false, note = '', legendTop = false }) {
+export function panelGrid({ panels, width, ncol, cellH, xDomain, yDomain, xTicks, yTicks, xFormat = fmtNum, yFormat = fmtNum, drawPanel, xTitle, yTitle, legendEntries = [], gridX = false, note = '', legendTop = false, topInset = 0, drawOverlay = null }) {
   const left = Array.isArray(yTitle) ? 72 : 56, right = 16, axis = 36;   // a two-line y title needs a wider left margin
   const cellW = (width - 8) / ncol;
   const panelLabels = panels.map((name) => width < 620 ? wrapLabel(name, Math.max(8, Math.floor((cellW - left - right - 12) / 7.8))) : [name]);
   const strip = 26 + 16 * (Math.max(1, ...panelLabels.map((a) => a.length)) - 1);
-  cellH += strip - 26;
+  cellH += strip - 26 + topInset;
   const rows = Math.ceil(panels.length / ncol);
   const body = [];
   const uid = `clip${++clipSeq}`;
@@ -94,7 +94,7 @@ export function panelGrid({ panels, width, ncol, cellH, xDomain, yDomain, xTicks
   panels.forEach((name, i) => {
     const col = i % ncol, row = Math.floor(i / ncol);
     const ox = 4 + col * cellW, oy = 6 + top + row * cellH;
-    const px0 = ox + left, px1 = ox + cellW - right, py0 = oy + strip, py1 = oy + cellH - axis;
+    const px0 = ox + left, px1 = ox + cellW - right, py0 = oy + strip + topInset, py1 = oy + cellH - axis;
     const sx = scale(xDomain[0], xDomain[1], px0, px1), sy = scale(yDomain[0], yDomain[1], py1, py0);
     body.push(`<rect x="${f2(px0)}" y="${f2(oy)}" width="${f2(px1 - px0)}" height="${strip - 2}" fill="#eef2f1"/>`);
     panelLabels[i].forEach((label, j) => body.push(text((px0 + px1) / 2, oy + 17 + 16 * j, label, { size: 12.5, weight: 700, anchor: 'middle' })));
@@ -103,6 +103,7 @@ export function panelGrid({ panels, width, ncol, cellH, xDomain, yDomain, xTicks
     body.push(`<g clip-path="url(#${uid}-${i})"><clipPath id="${uid}-${i}"><rect x="${f2(px0)}" y="${f2(py0 - 4)}" width="${f2(px1 - px0 + 0)}" height="${f2(py1 - py0 + 8)}"/></clipPath>`);
     body.push(drawPanel({ name, sx, sy, px0, px1, py0, py1 }));
     body.push('</g>');
+    if (drawOverlay) body.push(drawOverlay({ name, sx, sy, px0, px1, py0, py1 }));
   });
   let height = rows * cellH + 6 + top + 28;
   body.push(text(width / 2, height - 8, xTitle, { size: 13, anchor: 'middle' }));

@@ -13,6 +13,7 @@ import { sourceGaps, genotypeGaps } from './sourcegaps.js';
 import { rowCountNote } from './questions.js';
 import { openRowHelp } from './help.js';
 import { toCsv } from './csvout.js';
+import { comparisonMethods } from './comparison-methods.js';
 
 // What the chart contains, in one line.
 export function chartCaption(view, name) {
@@ -118,7 +119,7 @@ export function createCurves(app) {
   const card = h('div', { class: 'point-card', id: 'point-card', role: 'dialog', 'aria-label': 'Point details', hidden: true });
   const tip = h('div', { class: 'plot-tip', hidden: true, role: 'tooltip' });
   document.body.append(tip);
-  const quick = createQuickComparison();
+  const quick = createQuickComparison(app);
   const exportBar = h('div', { class: 'export-bar' });
   const helpBtn = h('button', { type: 'button', class: 'btn', id: 'curves-help', text: 'How to read these figures', hidden: true, onclick: () => openRowHelp(app) });   // shown while the row-position question is active
   const el = h('div', { class: 'card', id: 'curves-card' },
@@ -127,6 +128,7 @@ export function createCurves(app) {
     notice, pagination, caption, key, plot, quick.el, card, exportBar);
 
   let current = null;   // { view, svg, pageRows, byId, byMean }
+  let landscapeWidth = null, landscapePlotHeight = null;
   plot.addEventListener('mousemove', (e) => {
     const m = e.target.closest?.('.mark');
     if (!m || !current) { tip.hidden = true; return; }
@@ -187,7 +189,7 @@ export function createCurves(app) {
     render(view) {
       helpBtn.hidden = !app.question; noteMore();
       current = null; tip.hidden = true; card.hidden = true; clear(caption); clear(key);
-      quick.render(view, {question:!!app.question});
+      const comparisons = quick.render(view, {question:!!app.question}) || [];
       const dis = !view.ok;
       for (const x of [controls, notice, pagination, exportBar]) x.hidden = false;
       if (dis) { clear(notice); clear(plot).append(message(view.message)); pagination.hidden = true; return; }
@@ -209,9 +211,27 @@ export function createCurves(app) {
       const rows = view.dec.rows.filter((r) => set.has(r.panel)); const summary = view.summary.filter((x) => set.has(x.panel));
       const docked = helpDocked();   // one panel per row while the help panel takes up the side
       const width = plotWidth(Math.floor(plot.clientWidth || plot.parentElement.clientWidth - 44 || 900), docked);
-      const out = curvePlot({ rows, summary, panels: names, mode: s().mode, uncertainty: s().uncertainty, order: view.order, width, note: [S.dateRangeNote(s(), S.dataDateSpan(app.rows)), rackKey(view)], dashed: dashedRacks(view), maxCols: docked || narrow() ? 1 : 3 });
+      const landscape = window.matchMedia('(orientation: landscape) and (max-height: 500px) and (hover: none)').matches;
+      if (!landscape) { landscapeWidth = null; landscapePlotHeight = null; }
+      else if (landscapeWidth !== width) {
+        landscapeWidth = width;
+        // Keep this height while browser bars show/hide: scrolling must not
+        // redraw the plot or make background test updates change its shape.
+        landscapePlotHeight = window.innerHeight - (document.querySelector('#filter-bar')?.getBoundingClientRect().height || 52) - 16;
+      }
+      const options = { rows, summary, panels: names, mode: s().mode, uncertainty: s().uncertainty, order: view.order, width, note: [S.dateRangeNote(s(), S.dataDateSpan(app.rows)), rackKey(view)], dashed: dashedRacks(view), maxCols: docked || narrow() ? 1 : 3,
+        comparisons: s().show_significance ? comparisons : [] };
+      if (landscape) options.cellHeight = Math.max(160, Math.min(names.length === 1 ? 300 : 250, landscapePlotHeight - 62));
+      let out = curvePlot(options);
+      // Leave room for a wrapped legend without shrinking the text or symbols.
+      if (landscape && names.length === 1 && view.order.length <= 8 && out.height > landscapePlotHeight && options.cellHeight > 160) {
+        options.cellHeight = Math.max(160, options.cellHeight - (out.height - landscapePlotHeight));
+        out = curvePlot(options);
+      }
       plot.innerHTML = out.svg;
-      current = { view, svg: addCaption(out.svg, [caption.textContent, key.textContent]), byId: new Map(rows.map((r) => [r.observation_id, r])), byMean: new Map(summary.map((x) => [`mean::${x.panel}::${x.curve}::${x.hours}`, x])) };
+      const significanceCaption = s().show_significance && comparisons.some(r => set.has(r.panel) && r.status === 'available')
+        ? `Significance: ${comparisonMethods[s().p_method || 'quasi_floor']}, separately at each duration; unadjusted. * P < 0.05; ** P < 0.01; *** P < 0.001; NS P ≥ 0.05.` : '';
+      current = { view, svg: addCaption(out.svg, [caption.textContent, key.textContent, significanceCaption]), byId: new Map(rows.map((r) => [r.observation_id, r])), byMean: new Map(summary.map((x) => [`mean::${x.panel}::${x.curve}::${x.hours}`, x])) };
     },
   };
 }

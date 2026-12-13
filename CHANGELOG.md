@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.3.0 — 2026-12-14
+
+- Add six optional two-group tests alongside the unchanged quasibinomial default:
+  Firth logistic, ordinary binomial, Welch, Wilcoxon, rank permutation and
+  beta-binomial with a parametric-bootstrap P value.
+- Put the test selector at the top of Comparison details; add a collapsed
+  “About these tests” guide explaining the questions, weighting and assumptions.
+- Add “Show significance on plot,” off by default. Labels follow the selected
+  test, retain the quick comparison tiles, and appear in SVG/PNG exports with a
+  method caption. Saved views retain the display choice and statistical method.
+- Run repeatable simulations in background workers with per-duration progress,
+  cancellation and a tappable explanation of Monte Carlo resolution. Starting
+  a calculation needs no further script download. Speed up beta-binomial fitting
+  by reusing identical arithmetic while retaining every plate and simulation.
+- Size plots for short phone landscape screens without reducing label sizes.
+  Bundled datasets, descriptive summaries, AUCs and paired-date analyses are unchanged.
+
+Validation includes independent R references for Firth, binomial, Welch,
+Wilcoxon, beta-binomial fits and exact rank permutation; 40 real comparisons
+with 999 bootstrap simulations each; and Chrome/WebKit layout and export checks.
+The default continues to match the manuscript's 1,044 estimable comparisons.
+
 ## 1.2.0 — 2026-12-10
 
 - Add compact two-group comparisons beneath survival curves: survival differences,

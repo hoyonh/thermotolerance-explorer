@@ -227,3 +227,26 @@ body.help-docked .toasts { right:432px; max-width:380px; }
 .quick-values{width:100%;border-collapse:collapse;font-size:12px;margin:8px 0 12px;text-align:left}.quick-values caption{text-align:left;font-weight:600;color:var(--muted);padding:5px 0;overflow-wrap:anywhere}.quick-values th,.quick-values td{padding:5px 6px;border-bottom:1px solid #e5ece8;vertical-align:top}.quick-values th{font-weight:600;color:var(--muted)}.quick-values td:first-child,.comparison-p{white-space:nowrap}.quick-shared{display:block;font-size:11px;color:var(--muted);line-height:1.3}.quick-result-note{white-space:normal!important;line-height:1.4;color:#746439}
 
 .quick-panel-message{font-size:12px;line-height:1.4;color:var(--muted);margin:4px 0 8px;overflow-wrap:anywhere}
+
+/* Method choices stay in the existing details; simulation work runs in a worker. */
+.quick-method-current{font-size:12px;color:var(--muted);margin:0 0 7px;overflow-wrap:anywhere}
+.quick-heading{display:flex;align-items:center;justify-content:space-between;gap:4px 16px;flex-wrap:wrap}.quick-heading h3{margin:0}.quick-heading .check{display:flex;align-items:center;min-height:44px;margin:0;font-size:12px;cursor:pointer}
+.quick-advanced{margin:8px 0 12px}.quick-advanced .form-group{margin:8px 0}.quick-advanced select{width:100%;min-width:0}
+.quick-advanced .quick-method-note{margin:6px 0;font-size:12px}.quick-advanced summary{min-height:44px}
+.quick-help{margin:8px 0 12px}.quick-help>summary,.quick-help-technical>summary{min-height:44px}
+.quick-test-guide{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px;line-height:1.45;margin:8px 0 14px;text-align:left}
+.quick-test-guide th,.quick-test-guide td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+.quick-test-guide th:first-child{width:57%}.quick-test-guide th{color:var(--muted);background:#f3f7f5}
+.quick-help h4{font-size:13px;margin:12px 0 8px;overflow-wrap:anywhere}
+.quick-help-description{font-size:12px;line-height:1.5;margin:0 0 10px}.quick-help-description dt{font-weight:650;margin:8px 0 2px}.quick-help-description dd{margin:0;overflow-wrap:anywhere}
+.quick-help-technical{border-top:1px solid var(--line);padding-top:4px}.quick-help-technical p{font-size:12px}
+.comparison-p .comparison-mc{display:flex;width:max-content;min-width:28px;min-height:24px;margin:2px 0 0;padding:1px 5px;align-items:center;justify-content:center;border-radius:4px;font-size:10px;font-weight:650;line-height:1.1}
+
+/* Short phone screens: reserve height for the figure, with full-size axis text. */
+@media(orientation:landscape) and (max-height:500px) and (hover:none){
+  .topbar{padding:6px 0 4px}.topbar h1{font-size:20px;margin:0}.topbar p{display:none}
+  .filter-bar{padding:4px 0;margin-bottom:4px}.metrics{padding:4px 12px;margin-bottom:6px}
+  .card{padding-top:10px;padding-bottom:10px}
+  #curves-card>.card-heading{margin-bottom:2px}
+  #curve_container{scroll-margin-top:60px}
+}

@@ -3,6 +3,7 @@
 import { asArray, defaultFilterSelection } from './data.js';
 import { parseDate, dayNumber, isoFromDay } from './rcompat.js';
 import { validatePeriodCutoffs } from './periods.js';
+import { comparisonMethods } from './comparison-methods.js';
 
 export const GROUP_CHOICES = [['Genotype', 'genotype'], ['Strain', 'strain'], ['Bacterial diet', 'bacteria'], ['Culture temperature', 'culture'],
   ['Configuration', 'config'], ['Source', 'source'], ['Synchronization', 'sync'], ['Row position', 'row_position'], ['Rack', 'rack']];
@@ -74,6 +75,7 @@ export function defaultSettings() {
     quality: true, excluded: [], group: 'genotype', date_selection: 'all', facet: 'none', mode: 'points', unit: 'plate', uncertainty: 'se', panel_page: 1,
     compare_periods: false, period_method: 'cutoffs', period_count: 2, period_cutoffs: [...CUTOFF_DEFAULTS], period_n: 3,
     cut_mode: 'all', cut_date: DATE_CUT_DEFAULT, row_within_genotype: false,
+    p_method: 'quasi_floor', p_resamples: 1999, show_significance: false,
   };
 }
 export function defaultPairing() {
@@ -88,6 +90,7 @@ export function analysisSettings(s) {
 // Fresh choices when data change: dates/hours span the loaded data; conditions take the defaults.
 export function resetSettings(base, { sources, defaults, dateRange, hourRange }) {
   return { ...defaultSettings(), group: base.group, facet: base.facet, mode: base.mode, unit: base.unit, uncertainty: base.uncertainty,
+    p_method: base.p_method ?? 'quasi_floor', p_resamples: base.p_resamples ?? 1999, show_significance: base.show_significance === true,
     sources, ...defaults, dates: dateRange, hours: hourRange };
 }
 
@@ -112,6 +115,8 @@ export function validateView(view, { groups = GROUP_CHOICES, facets = FACET_CHOI
   if (s.date_selection != null) oneOf(s.date_selection, DATE_SELECTIONS.map((x) => x[1]), 'date selection');
   if (s.period_method != null) oneOf(s.period_method, PERIOD_METHODS.map((x) => x[1]), 'period method');
   if (s.period_n != null && !(Number.isInteger(+s.period_n) && +s.period_n >= 2 && +s.period_n <= 10)) fail('The saved number of periods is not valid.');
+  if (s.p_method != null) oneOf(s.p_method, Object.keys(comparisonMethods), 'statistical method');
+  if (s.p_resamples != null) oneOf(s.p_resamples, [999,1999,9999], 'simulation count');
   const out = defaultSettings();
   for (const f of ['sources', ...FILTER_FIELDS, 'runs', 'excluded']) out[f] = asArray(s[f]).map(String);
   Object.assign(out, {
@@ -122,6 +127,7 @@ export function validateView(view, { groups = GROUP_CHOICES, facets = FACET_CHOI
     period_cutoffs: [...cutoffs, ...CUTOFF_DEFAULTS.slice(cutoffs.length)],
     row_within_genotype: s.row_within_genotype === true,
     cut_mode: s.cut_mode ?? 'all', cut_date: s.cut_date != null ? parseDate(s.cut_date) : DATE_CUT_DEFAULT,
+    p_method: s.p_method ?? 'quasi_floor', p_resamples: s.p_resamples ?? 1999, show_significance: s.show_significance === true,
   });
   const pairing = s.pairing && typeof s.pairing === 'object' ? s.pairing : null;
   if (pairing) {

@@ -31,12 +31,12 @@ for(const [engine,type,options] of [['Chrome',chromium,{channel:'chrome'}],['Web
   for(const mode of ['mean','replicates','both']){await apply({mode});check(`${mode}: circles remain inside the x clip`,(await clipping()).clipped.length===0);}
   await apply({mode:'points',hours:[3,3]});check('a single heat duration also keeps the full offset cloud visible',(await clipping()).clipped.length===0);
   await apply({hours:[2,3.5],genotype:['wild type','sma-9(wk55)','daf-1(m40)']});check('three-group plots also retain edge observations',(await clipping()).clipped.length===0);
-  await apply({genotype:['wild type','sma-9(wk55)']});await page.setViewportSize({width:390,height:844});await page.waitForTimeout(200);await page.locator('#comparison-details summary').click();
+  await apply({genotype:['wild type','sma-9(wk55)']});await page.setViewportSize({width:390,height:844});await page.waitForTimeout(200);await page.locator('#comparison-details > summary').click();
   const text=await page.locator('#comparison-details').innerText();check('details omit the unsolicited sentence and residual degrees of freedom',!text.includes('stop collecting')&&!text.includes('residual df')&&!text.includes('No alternative method'));
   check('details retain dates and shared-date counts',await page.locator('.quick-values').count()===1&&await page.locator('.quick-shared').count()===4);
   check('short details table fits phone width',await page.locator('#comparison-details').evaluate(e=>e.scrollWidth<=e.clientWidth));
   await page.locator('#quick-comparison').scrollIntoViewIfNeeded();await page.screenshot({path:new URL(`artifacts/margins/${engine}-details.png`,import.meta.url).pathname});
-  await page.locator('#comparison-details summary').click();await page.locator('#curve_container').scrollIntoViewIfNeeded();await page.screenshot({path:new URL(`artifacts/margins/${engine}-plot.png`,import.meta.url).pathname});
+  await page.locator('#comparison-details > summary').click();await page.locator('#curve_container').scrollIntoViewIfNeeded();await page.screenshot({path:new URL(`artifacts/margins/${engine}-plot.png`,import.meta.url).pathname});
   for(const genotype of [['wild type','sma-9(wk55)'],['sma-6(wk7)','sma-6(wk7); rbm-17(ldh101)'],['sma-6(wk7)','sma-6(wk7); rbm-17(ok2027)']]){
    await apply({genotype});
    const comparison=await page.evaluate(async()=>{const {quickComparisons}=await import('./js/quick-comparison.js');return quickComparisons(thermo.view);});

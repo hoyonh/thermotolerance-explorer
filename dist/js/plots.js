@@ -4,6 +4,7 @@ import { DARK3 } from './palette.js';
 import { THIN_N } from './rowfx.js';
 import { plateIdentified, RACK_LAST_ROW } from './data.js';
 import { dayNumber, isoFromDay, rMean, unique, rCompare } from './rcompat.js';
+import { comparisonSymbol } from './quick-comparison.js';
 
 export const MAX_CURVES = 30;
 // Observations are drawn slightly to the side of their true hour so overlapping points can be told apart:
@@ -32,7 +33,7 @@ export const colorsFor = (order) => Object.fromEntries(order.map((c, i) => [c, D
 
 const LEGEND_TOP_MAX = 8;   // longer legends stay below, so they do not push the figure down
 // rows: decorated observations on the panels to draw; summary: curve means for the same panels.
-export function curvePlot({ rows, summary, panels, mode, uncertainty, order, width = 900, note = '', dashed = null, maxCols = 3 }) {
+export function curvePlot({ rows, summary, panels, mode, uncertainty, order, width = 900, note = '', dashed = null, maxCols = 3, cellHeight = null, comparisons = [] }) {
   const colors = colorsFor(order);
   const hours = rows.map((r) => r.hours).filter(Number.isFinite);
   const spacing = hourSpacing(hours); const slotOf = new Map(order.map((c, i) => [c, i]));
@@ -41,6 +42,24 @@ export function curvePlot({ rows, summary, panels, mode, uncertainty, order, wid
   const offsetRoom = OFFSET_SHARE * spacing / 2;
   const [x0, x1] = padDomain(Math.min(...hours) - offsetRoom, Math.max(...hours) + offsetRoom, 0.05);
   const ncol = Math.min(width < 620 ? 1 : maxCols, panels.length);   // narrow (phone) figures: one panel per row
+  // A band above the data keeps labels clear even when every plate survives.
+  // Stagger nearby durations into separate lanes instead of overlapping text.
+  const annotationRows = new Map(panels.map(p => [p, []]));
+  let annotationLanes = 0;
+  if (order.length === 2) for (const panel of panels) {
+    const laneEnds = [], sx = scale(x0, x1, 0, (width - 8) / ncol - 72);
+    for (const r of comparisons.filter(r => r.panel === panel && r.status === 'available').sort((a, b) => a.hours - b.hours)) {
+      const symbol = comparisonSymbol(r), half = symbol.length * 4 + 4, x = sx(r.hours);
+      let lane = laneEnds.findIndex(end => end + 8 <= x - half);
+      if (lane < 0) lane = laneEnds.length;
+      laneEnds[lane] = x + half;
+      annotationRows.get(panel).push({ ...r, symbol, lane });
+    }
+    annotationLanes = Math.max(annotationLanes, laneEnds.length);
+  }
+  const annotationHeight = annotationLanes ? annotationLanes * 20 + 8 : 0;
+  const drawAnnotations = ({name, sx, py0}) => annotationRows.get(name).map(r =>
+    `<g class="significance-label" data-panel="${esc(name)}" data-hour="${r.hours}" data-p="${r.p_value}"><title>${esc(`${r.hours} h · ${r.method} · P = ${Number(r.p_value.toPrecision(3))}${r.direction_disagrees ? ' · Displayed and tested differences have opposite directions; see comparison details.' : ''}`)}</title>${text(sx(r.hours), py0 - annotationHeight + 12 + r.lane * 20, r.symbol, {size: r.symbol === 'NS' ? 12 : 14, weight: 700, anchor: 'middle', baseline: 'middle'})}</g>`).join('');
   const byPanel = new Map(panels.map((p) => [p, { rows: [], summary: [] }]));
   rows.forEach((r) => byPanel.get(r.panel)?.rows.push(r));
   summary.forEach((s) => byPanel.get(s.panel)?.summary.push(s));
@@ -80,8 +99,8 @@ export function curvePlot({ rows, summary, panels, mode, uncertainty, order, wid
     }
     return out.join('');
   };
-  const g = panelGrid({ note,
-    panels, width, ncol, cellH: panels.length === 1 ? Math.min(420, Math.round(width * 0.95)) : 250, xDomain: [x0, x1], yDomain: [-3, 103], xTicks: hourTicks(hours), yTicks: [0, 25, 50, 75, 100],
+  const g = panelGrid({ note, topInset: annotationHeight, drawOverlay: annotationHeight ? drawAnnotations : null,
+    panels, width, ncol, cellH: cellHeight ?? (panels.length === 1 ? Math.min(420, Math.round(width * 0.95)) : 250), xDomain: [x0, x1], yDomain: [-3, 103], xTicks: hourTicks(hours), yTicks: [0, 25, 50, 75, 100],
     drawPanel, xTitle: 'Heat exposure (hours)', yTitle: 'Survival (%)', legendEntries: order.map((c) => ({ label: c, color: colors[c] })), legendTop: order.length <= LEGEND_TOP_MAX,
   });
   return { svg: wrapSvg(width, g.height, g.body, 'Survival curves'), height: g.height };

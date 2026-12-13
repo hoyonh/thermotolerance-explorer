@@ -648,7 +648,7 @@ export function start() {
   ];
   root.append(
     h('div', { class: 'topbar' }, h('div', {}, h('div', { class: 'eyebrow', text: 'THERMO / DATA WORKSPACE' }), h('h1', { text: 'Thermotolerance explorer' }), h('p', {}, 'Heat survival of ', h('i', { text: 'C. elegans' }), '. Follow the curve. Find the experiment behind it.')),
-      h('span', { class: 'local-badge', text: 'RUNS IN YOUR BROWSER · NOTHING UPLOADED' })),
+      h('span', { class: 'local-badge', text: 'v1.3.0 · RUNS IN YOUR BROWSER' })),
     h('div', { class: 'workspace' }, filterBar, side, main),
     h('div', { class: 'footer' }, 'THERMOTOLERANCE EXPLORER', h('span', { text: 'Computed in your browser · traceable observations · reproducible views' })));
   app.syncAll = syncControls;

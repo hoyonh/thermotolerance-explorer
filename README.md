@@ -24,6 +24,22 @@ in percentage points), significance stars, and reference/comparison plate counts
 **Comparison details** contains P values to three significant digits, dispersion, assay-date
 coverage, and a CSV download with full precision and contributing observation IDs.
 
+In **Comparison details → Test**, choose quasibinomial (the default), Firth logistic,
+ordinary binomial, Welch, Wilcoxon, rank permutation or beta-binomial. **About these
+tests** explains what each method compares, its weighting and assumptions; it starts
+collapsed. Changing the test leaves the selected observations and descriptive plots
+unchanged. Simulations run in the background, show progress across durations, and
+are repeatable for the same inputs and settings. Their **MC** label explains the
+simulation count and P-value resolution.
+
+**Show significance on plot**, beside Quick comparison, starts off. When enabled,
+stars or NS appear above the data at each tested duration, with separate rows for
+closely spaced labels. Figure exports include the labels and method caption.
+The toggle and statistical settings are retained in saved views. No plot annotations
+are shown for untested durations or selections with more than two groups.
+
+Phone landscape plots adapt to short screens while retaining full-size axis labels.
+
 ## Data (`dist/data/`)
 
 | File | Rows | Contents |
@@ -45,12 +61,23 @@ used in the data. The SKKU records were checked against the laboratory notebook 
   listed in the viewer's Methods tab. Switching the option off includes every valid plate; no records are deleted.
 - The *All selected data* AUC with equal-observation weighting gives the AUCnorm point estimates used in the manuscript.
   Bootstrap intervals are not computed.
-- Quick comparisons use separate quasibinomial F tests at each heat duration, with Pearson
+- Quick comparisons default to separate quasibinomial F tests at each heat duration, with Pearson
   dispersion floored at 1. Tests use alive/dead counts, have unadjusted P values, and do not
   adjust for assay date. Each selected row contributes as a plate observation at its recorded
   duration, including separate plates measured at the same duration after a missed time point.
   Mixed conditions must be separated using filters or panels; the laboratories are never pooled.
   Existing means, error bars, AUCs and paired-date calculations are unchanged.
+- Firth uses a penalized-likelihood-ratio test; Firth and ordinary binomial do not
+  adjust for plate-level overdispersion. Welch compares mean plate survival
+  percentages with equal plate weighting. Wilcoxon and rank permutation compare
+  ranks; their displayed mean change is descriptive. Beta-binomial uses a common
+  plate-dispersion model with a parametric-bootstrap P value. All seven tests are
+  unpaired and do not adjust for assay date.
+- Simulated P values use `(exceedances + 1) / (simulations + 1)` and are labelled as
+  Monte Carlo estimates. The simulation menu identifies the minimum attainable P
+  value. A zero-exceedance estimate is retained as calculated, without claiming a
+  tail-probability bound. Failed beta-binomial fits retry the same simulated data;
+  an unresolved failure withholds the incomplete result.
 
 ## Code
 
@@ -62,6 +89,21 @@ on port 8874, `npm run test:comparison:browser` checks the quick-comparison layo
 downloads in Chrome and WebKit using bundled data. Set `THERMO_TEST_URL` if using another
 address. No shared `node_modules` directory is required.
 
+`npm run test:significance` checks annotations, saved settings and SVG/PNG exports
+in both engines using bundled data. `npm run test:methods` checks the optional
+tests against generated R references: `tools/method_reference.R` uses base R and
+`logistf`, `tools/resampling_reference.R` checks beta-binomial fits and exact rank
+permutation, and `tools/bootstrap_reference.R` independently refits 999 simulations.
+Reference fixtures and numerical artifacts are not distributed.
+
+`npm run test:methods:browser`, `npm run test:landscape` and
+`npm run test:worker-network` include an uploaded laboratory-data check. Set
+`THERMO_TEST_CSV` to that local CSV before running them; these scripts do not
+upload the file. The worker-network check verifies both simulation methods still
+finish when the local server becomes unreachable after the page loads. The
+background worker uses functions already loaded with the page, rather than fetching
+another script when a method is selected.
+
 To regenerate the statistical reference checks, run
 `npm run fixtures:comparison -- /path/to/manuscript/scripts/plot_functions.R`, then `npm test`.
 The reference uses the manuscript's `p_binom_test()` function and the bundled counts;
@@ -72,8 +114,9 @@ set `THERMO_TEST_CSV` to the CSV path and run `node tests/plot-margins-browser.m
 `npm run test:mobile:safari` repeats the checks with WebKit. These need Playwright and the corresponding browser installed.
 Set `THERMO_MOBILE_ARTIFACTS` to a directory to save screenshots. Browser emulation does not cover a physical phone's software keyboard or browser chrome.
 
-To preview on a phone, serve `dist` with `python3 -m http.server 8765 --bind 0.0.0.0 --directory dist`
-and open `http://<your-computer-Wi-Fi-address>:8765/` on the same network.
+To preview on a phone, run `python3 tools/preview.py --lan` and open the printed
+phone address on the same Wi-Fi. The preview serves only `dist/`; choose local
+CSV files through the browser's file picker.
 File hashes are checked on HTTP previews as well as HTTPS sites; the viewer uses a JavaScript SHA-256 fallback when Web Crypto is unavailable.
 `npm run test:hash` checks both hashing paths. Set `THERMO_LAN_URL` to that network address and run `npm run test:lan`
 to check loading, uploads, saved views and rejection of altered data in both browser engines. Set `THERMO_TEST_URL` to the same address
@@ -87,5 +130,6 @@ to run the full phone layout checks against HTTP instead of localhost.
   https://doi.org/10.3389/fgene.2020.566948. See `DATA_LICENSE.md`.
 
 The original viewer and data are archived at https://doi.org/10.5281/zenodo.24640613 (see `CITATION.cff`).
-Version 1.2.0 adds quick comparisons, wider plot margins to keep individual observations visible,
-and simpler comparison panels. The bundled data are unchanged from version 1.1.0.
+Version 1.3.0 adds optional statistical methods, a test guide, optional plot
+significance labels and phone landscape refinements. The bundled data are
+unchanged from version 1.1.0. See `CHANGELOG.md` for release details.

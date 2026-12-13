@@ -1,7 +1,7 @@
 {
   "name": "thermotolerance-explorer",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.3.0",
   "type": "module",
   "scripts": {
     "test": "node tests/unit.mjs && node tests/sha256.mjs && node tests/quasibinomial.mjs",
@@ -20,7 +20,14 @@
     "test:legacy": "node tests/unit.mjs && node tests/numerical.mjs && node tests/modules.mjs",
     "test:comparison": "node tests/quasibinomial.mjs",
     "fixtures:comparison": "node tools/make_quasi_reference.mjs",
-    "test:comparison:browser": "node tests/quick-comparison-browser.mjs"
+    "test:comparison:browser": "node tests/quick-comparison-browser.mjs",
+    "test:methods": "node tests/methods.mjs",
+    "test:methods:browser": "node tests/methods-browser.mjs",
+    "fixtures:bootstrap": "node tools/make_bootstrap_benchmark.mjs",
+    "test:bootstrap": "node tests/bootstrap-reliability.mjs",
+    "test:landscape": "node tests/landscape-browser.mjs",
+    "test:worker-network": "node tests/worker-connectivity-browser.mjs",
+    "test:significance": "node tests/significance-browser.mjs"
   },
   "engines": {
     "node": ">=20"
