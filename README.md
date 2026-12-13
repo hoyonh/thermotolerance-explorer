@@ -132,4 +132,4 @@ to run the full phone layout checks against HTTP instead of localhost.
 The original viewer and data are archived at https://doi.org/10.5281/zenodo.24640613 (see `CITATION.cff`).
 Version 1.3.0 adds optional statistical methods, a test guide, optional plot
 significance labels and phone landscape refinements. The bundled data are
-unchanged from version 1.1.0. See `CHANGELOG.md` for release details.
+unchanged since version 1.0.0. See `CHANGELOG.md` for release details.
